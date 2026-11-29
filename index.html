@@ -114,6 +114,7 @@
   .ro-not.uyari{ color:var(--accent); }
   table.prev th, table.prev td{ border:1px solid var(--line); padding:5px 8px; white-space:nowrap; }
   table.prev th{ background:var(--panel2); color:var(--accent); position:sticky; top:0; }
+  #vdTablo th{ z-index:2; }
   /* Hücreler VARSAYILAN OLARAK BEYAZ — koşullu biçimlendirme rengi varsa inline style bunun
      üzerine yazar. Excel'de "renksiz" bir hücre nasıl görünüyorsa önizlemede de öyle görünsün
      diye BİLEREK açık/beyaz — aksi halde koyu bir sayfa arka planından görünüp yanlışlıkla
@@ -314,7 +315,11 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
       </div>
 
       <div class="card" id="vdCard" style="display:none;">
-        <h2>Vardiya Düzenleme</h2>
+        <h2 id="vdBaslik" style="cursor:pointer; user-select:none; display:flex; align-items:center; gap:8px;" title="Aç / kapat">
+          <span id="vdOk" style="display:inline-block; width:14px;">▾</span> Vardiya Düzenleme
+          <span id="vdKapaliNot" style="display:none; font-size:12px; font-weight:400; color:var(--dim);">(kapalı — açmak için tıkla)</span>
+        </h2>
+        <div id="vdGovde">
         <div class="hint">Seçili ayın VARDİYA sekmesindeki hücreleri buradan değiştirip doğrudan Drive'a kaydedersin. Takım Lideri seçimi burada da geçerlidir. Seçenekler ve varsayılan renkler ayar tablosundaki "VARDİYA SEÇENEKLER" sekmesinden gelir; her kayıt "VARDİYA DEĞİŞİKLİK" sekmesine yazılır. Seçtiğin renk Drive hücresinde, önizlemede ve Excel'de uygulanır.</div>
         <div class="row">
           <button class="btn" id="vdKayitYokBtn">🔍 Kayıt Yok'ları Göster</button>
@@ -343,6 +348,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           </div>
         </div>
         <div id="vdKayitDurum" class="status"></div>
+        </div>
       </div>
 
       <div class="card" id="previewCard" style="display:none;">
@@ -3868,6 +3874,18 @@ function vdYaziRengi(hex){
 }
 function vdAnahtar(sekme, sicil, gun){ return `${trUpper(sekme)}|${normalizeMatchKey(sicil)}|${Number(gun)}`; }
 function vdEsit(a, b){ return trUpperDict(normalizeKey(a)) === trUpperDict(normalizeKey(b)); }
+
+// Kartı aç/kapat — son durum bu tarayıcıda hatırlanır; kapatınca liste ve seçimler silinmez.
+function vdKatla(kapali){
+  document.getElementById('vdGovde').style.display = kapali ? 'none' : '';
+  document.getElementById('vdOk').textContent = kapali ? '▸' : '▾';
+  document.getElementById('vdKapaliNot').style.display = kapali ? '' : 'none';
+  try { localStorage.setItem('vdKapali', kapali ? '1' : '0'); } catch (e){}
+}
+document.getElementById('vdBaslik').addEventListener('click', () => {
+  vdKatla(document.getElementById('vdGovde').style.display !== 'none');
+});
+try { if (localStorage.getItem('vdKapali') === '1') vdKatla(true); } catch (e){}
 
 function vdProjeDegisti(){
   vdHazir = false; vdSatirlar = []; vdTablo = null; vdKayitlar = new Map(); vdSonMod = '';

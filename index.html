@@ -3836,6 +3836,7 @@ let vdKayitlar = new Map();  // vdAnahtar → { yeni, renk, yazi } (hücrenin so
 let vdSatirlar = [];         // düzenleme listesi
 let vdTablo = null;          // okunan VARDİYA sekmesi
 let vdHazir = false;         // seçenekler bu proje için okundu mu
+let vdSonMod = '';           // 'kayitYok' → takım lideri değişince liste yeniden kurulur
 
 function vdKaynakCfg(){
   return kaynaklarConfigAll.filter(x => x.proje === currentProject)
@@ -3869,7 +3870,7 @@ function vdAnahtar(sekme, sicil, gun){ return `${trUpper(sekme)}|${normalizeMatc
 function vdEsit(a, b){ return trUpperDict(normalizeKey(a)) === trUpperDict(normalizeKey(b)); }
 
 function vdProjeDegisti(){
-  vdHazir = false; vdSatirlar = []; vdTablo = null; vdKayitlar = new Map();
+  vdHazir = false; vdSatirlar = []; vdTablo = null; vdKayitlar = new Map(); vdSonMod = '';
   const card = document.getElementById('vdCard');
   card.style.display = vdAktifMi() ? 'block' : 'none';
   document.getElementById('vdEkleSatir').style.display = 'none';
@@ -3987,6 +3988,11 @@ function vdKisiler(){
   return out;
 }
 
+function vdPersonelDoldur(){
+  const kisiler = vdKisiler().sort((a, b) => trUpper(a.ad).localeCompare(trUpper(b.ad), 'tr'));
+  document.getElementById('vdPersonel').innerHTML = '<option value="">Personel seç…</option>' +
+    kisiler.map(k => `<option value="${ykEsc(k.sicil)}">${ykEsc(trUpper(k.ad) || k.sicil)} (${ykEsc(k.sicil)})</option>`).join('');
+}
 function vdSatirYap(k, dc){
   return { sicil: k.sicil, ad: k.ad, takim: k.takim, col: dc.col, gun: dc.gun, tarih: dc.tarih,
            mevcut: normalizeKey(k.row[dc.col]), secim: '', renkKullan: false, renk: '#000000', isaret: false };
@@ -4062,6 +4068,7 @@ document.getElementById('vdKayitYokBtn').addEventListener('click', async () => {
       liste.push(vdSatirYap(k, dc));
     }));
     vdSatirlar = liste;
+    vdSonMod = 'kayitYok';
     vdCiz();
     const kisi = new Set(liste.map(s => s.sicil)).size;
     ykDurum('vdDurum', liste.length ? `${vdTablo.sekme}: ${kisi} kişide ${liste.length} hücre.` : `${vdTablo.sekme}: aranan değer (${vdAranan.join(', ')}) bulunamadı.`, liste.length ? '' : 'ok');
@@ -4073,9 +4080,7 @@ document.getElementById('vdDegistirBtn').addEventListener('click', async () => {
   try {
     await vdHazirla();
     await vdTabloOku();
-    const kisiler = vdKisiler().sort((a, b) => trUpper(a.ad).localeCompare(trUpper(b.ad), 'tr'));
-    document.getElementById('vdPersonel').innerHTML = '<option value="">Personel seç…</option>' +
-      kisiler.map(k => `<option value="${ykEsc(k.sicil)}">${ykEsc(trUpper(k.ad) || k.sicil)} (${ykEsc(k.sicil)})</option>`).join('');
+    vdPersonelDoldur();
     const gunler = vdTablo.dateCols.map(dc => `<option value="${dc.gun}">${dc.gun}</option>`).join('');
     document.getElementById('vdGun1').innerHTML = gunler;
     document.getElementById('vdGun2').innerHTML = gunler;
@@ -4120,7 +4125,18 @@ document.getElementById('vdTopluBtn').addEventListener('click', () => {
   vdCiz();
   ykDurum('vdKayitDurum', `${hedef.length} satıra uygulandı (henüz kaydedilmedi).`);
 });
-document.getElementById('vdTemizleBtn').addEventListener('click', () => { vdSatirlar = []; vdCiz(); ykDurum('vdKayitDurum', ''); });
+document.getElementById('vdTemizleBtn').addEventListener('click', () => { vdSatirlar = []; vdSonMod = ''; vdCiz(); ykDurum('vdKayitDurum', ''); });
+
+// Takım Lideri değişince: Kayıt Yok listesi o takıma göre yeniden kurulur; elle eklenen satırlardan
+// takım dışında kalanlar çıkar; personel seçim listesi yenilenir.
+document.getElementById('takimFiltre').addEventListener('change', () => {
+  if (!vdTablo || vdTablo.sekme !== vdSekme()) return;
+  if (document.getElementById('vdEkleSatir').style.display !== 'none') vdPersonelDoldur();
+  if (vdSonMod === 'kayitYok'){ document.getElementById('vdKayitYokBtn').click(); return; }
+  const gecerli = new Set(vdKisiler().map(k => k.sicil));
+  vdSatirlar = vdSatirlar.filter(s => gecerli.has(s.sicil));
+  vdCiz();
+});
 
 document.getElementById('vdKaydetBtn').addEventListener('click', async () => {
   const deg = vdSatirlar.filter(s => s.secim !== '');

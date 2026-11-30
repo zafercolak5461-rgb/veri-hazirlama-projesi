@@ -3857,7 +3857,7 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
 //                         | E Aranacak Değerler (Kayıt Yok listesinde aranacak hücre değerleri; boşsa "Kayıt Yok")
 //   "VARDİYA DEĞİŞİKLİK": her kaydedilen değişikliğin kaydı; aynı hücrenin EN SON kaydının rengi önizleme ve
 //                         Excel'de uygulanır — tablodaki değer o kayıttaki "Yeni Değer"den farklıysa (ör. ay
-//                         sistemden yeniden yapıştırıldıysa) renk uygulanmaz, uyarı verilir.
+//                         sistemden gerçek veriyle yeniden yapıştırıldıysa) kayıt geçersiz sayılır, renk sessizce uygulanmaz.
 // Satır Sicil ile, sütun başlıktaki tarih (GG.AA.YYYY) ile bulunur. Açılır listede seçeneklerin
 // ardından Parametre'deki (sözlük kaynağı) eski değerler de gelir (08:00-18:00, Rapor…).
 // ============================================================================
@@ -3986,10 +3986,9 @@ function vdRenkHaritasi(result, kaynaklarData, kaynaklar){
       if (!k || (!k.renk && !k.yazi)) return;
       const rc = rdc.find(d => d.day === dc.day);
       const ham = (rawRow && rc) ? normalizeKey(rawRow[rc.col]) : '';
-      if (!vdEsit(ham, k.yeni)){
-        uyari.push(`Vardiya düzenleme: Sicil ${displayKey(sicil)}, ${dc.day}. gün — panelden "${k.yeni || '(boş)'}" yazılmıştı, tabloda şimdi "${ham || '(boş)'}"; renk uygulanmadı.`);
-        return;
-      }
+      // Drive'daki değer panelden yazılandan farklıysa hücre sonradan (gerçek veriyle) güncellenmiştir:
+      // paneldeki eski kayıt geçersiz sayılır, renk uygulanmaz, uyarı da verilmez (30.11.2026).
+      if (!vdEsit(ham, k.yeni)) return;
       harita.set(`${r.rowIndex}|${dc.col}`, { renk: k.renk, yazi: k.yazi || vdYaziRengi(k.renk) });   // renk boşsa yalnız yazı rengi
     });
   });

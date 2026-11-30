@@ -1895,6 +1895,47 @@ function computeGeneric(kaynaklarData, kaynaklarConfig, hesaplamalarConfig, cikt
   };
 }
 
+// Şablon başlığında, seçili ayda olmayan gün sütunları (ör. 30 çeken ayda "31") — 0 tabanlı sütun indeksleri.
+// Ayın gün sayısı tarih desenli (GG.AA.YYYY) kaynağın başlığındaki tarihlerden bulunur.
+function ayDisiGunKolonlari(header, kaynaklar, kaynaklarData){
+  const raw = kaynaklar.find(k => k.rolu === 'Kaynak' && k.periyotDeseni.trim() !== '');
+  const kd = raw && kaynaklarData[raw.kaynakAdi];
+  if (!kd) return [];
+  let ayGun = 0;
+  for (const h of kd.header){
+    const m = String(h == null ? '' : h).trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+    if (m){ ayGun = new Date(+m[3], +m[2], 0).getDate(); break; }
+  }
+  if (!ayGun) return [];
+  const out = [];
+  header.forEach((h, i) => {
+    const s = String(h == null ? '' : h).trim();
+    if (/^\d{1,2}$/.test(s) && +s > ayGun && +s <= 31) out.push(i);
+  });
+  return out;
+}
+// Çıkarılan sütunlara göre konumlu biçimleri sola kaydırır (sütun numaraları 1 tabanlı).
+function kolonYeni1(c1, atilan){ return c1 - atilan.filter(a => a + 1 < c1).length; }
+function genislikKaydir(gen, atilan){
+  if (!gen) return gen;
+  const at = new Set(atilan.map(a => a + 1)), out = {};
+  Object.keys(gen).forEach(k => { const c = +k; if (!at.has(c)) out[kolonYeni1(c, atilan)] = gen[k]; });
+  return out;
+}
+function hucreBicimKaydir(hb, atilan){
+  if (!hb || !hb.rows) return hb;
+  const at = new Set(atilan.map(a => a + 1)), rows = {};
+  Object.keys(hb.rows).forEach(r => {
+    const yeni = [];
+    (hb.rows[r] || []).forEach(([bas, son, idx]) => {
+      for (let c = bas; c <= son; c++){ if (!at.has(c)){ const n = kolonYeni1(c, atilan); const sonRun = yeni[yeni.length - 1];
+        if (sonRun && sonRun[2] === idx && sonRun[1] === n - 1) sonRun[1] = n; else yeni.push([n, n, idx]); } }
+    });
+    rows[r] = yeni;
+  });
+  return Object.assign({}, hb, { rows });
+}
+
 // computeGeneric sonucunu, Sheets API values:batchUpdate'in beklediği listeye çevirir.
 function buildBatchUpdatePayload(computeResult, sheetTabName){
   const data = [];
@@ -3383,8 +3424,21 @@ document.getElementById('computeBtn').addEventListener('click', async () => {
     }
     document.getElementById('takimFiltreWrap').style.display = proje.kisiKaynagi && proje.takimSutunu ? '' : 'none';
 
+    // Ay 30 (Şubat'ta 28/29) gün çekiyorsa şablondaki fazla gün sütunları (31…) çıktıya hiç girmez (30.11.2026).
+    // Yalnız kişi listesi kaynaktan kurulan projelerde (puantaj): orada "Sheets'e Yaz" kapalı, sütun kaydırmak güvenli.
+    let atilanKolonlar = [];
+    if (lastKisiKaynakli && ciktiRows.length){
+      atilanKolonlar = ayDisiGunKolonlari(ciktiRows[0], kaynaklar, kaynaklarData);
+      if (atilanKolonlar.length){
+        const at = new Set(atilanKolonlar);
+        ciktiRows = ciktiRows.map(row => (row || []).filter((_, i) => !at.has(i)));
+      }
+    }
     const result = computeGeneric(kaynaklarData, kaynaklar, hesaplamalar, ciktiRows, anahtarAdi);
     result.warnings.unshift(...kisiUyarilar);
+    result.atilanKolonlar = atilanKolonlar;
+    result.hucreBicim = atilanKolonlar.length ? hucreBicimKaydir(hucreBazliBicim, atilanKolonlar) : hucreBazliBicim;
+    result.genislik = atilanKolonlar.length ? genislikKaydir(sutunGenislikleri, atilanKolonlar) : sutunGenislikleri;
     // Vardiya Düzenleme: panelden boyanan hücrelerin renkleri (önizleme + Excel)
     if (vdAktifMi()){
       try { await vdKayitYukle(); } catch (e){ result.warnings.push('Vardiya düzenleme kayıtları okunamadı: ' + e.message); }
@@ -3432,7 +3486,7 @@ function renderPreview(result){
       const condColor = getCondColorForCell(c.label, val, colInfo, rowValueLookup, result.columns);
       // Elle boyanmış (kuralsız) hücre biçimi varsa, o AYNI POZİSYONDAKİ görünümü canlı
       // önizlemede de göster — export'ta ne göreceksen burada da onu görmelisin.
-      const cellOverride = lookupCellFormatOverride(hucreBazliBicim, sheetRow, c.col + 1);
+      const cellOverride = lookupCellFormatOverride(result.hucreBicim !== undefined ? result.hucreBicim : hucreBazliBicim, sheetRow, c.col + 1);
       // Sütunun KENDİ rengi varsa (export'takiyle AYNI mantık) onu kullan, yoksa genel yedek.
       const veriCssForCol = formatStateToCss(formatState.veriPerCol[normalizeLabelKey(c.label)] || formatState.veri);
       let style = cellOverride ? formatStateToCss(cellOverride) : veriCssForCol;
@@ -3798,11 +3852,13 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
     // Elle boyanmış (kuralsız) hücreleri, içe aktarılan şablondan AYNI pozisyona geri uygula
     // — koşullu biçimlendirmenin yakalayamadığı statik renkler için.
     const maxOutputCol = result.columns.reduce((m, c) => Math.max(m, c.col + 1), 0);
-    if (hucreBazliBicim){
-      applyFullCellFormat(ws, hucreBazliBicim, result.results.length + 1, maxOutputCol);
+    const hucreBicimCikti = result.hucreBicim !== undefined ? result.hucreBicim : hucreBazliBicim;
+    const genislikCikti = result.genislik !== undefined ? result.genislik : sutunGenislikleri;
+    if (hucreBicimCikti){
+      applyFullCellFormat(ws, hucreBicimCikti, result.results.length + 1, maxOutputCol);
     }
-    if (sutunGenislikleri){
-      applyColumnWidths(ws, sutunGenislikleri, maxOutputCol);
+    if (genislikCikti){
+      applyColumnWidths(ws, genislikCikti, maxOutputCol);
     }
 
     // "Excel Tablosu olarak oluştur" işaretliyse — TÜM biçimlendirme (başlık/veri rengi,

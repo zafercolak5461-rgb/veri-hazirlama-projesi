@@ -114,7 +114,8 @@
   .ro-not.uyari{ color:var(--accent); }
   table.prev th, table.prev td{ border:1px solid var(--line); padding:5px 8px; white-space:nowrap; }
   table.prev th{ background:var(--panel2); color:var(--accent); position:sticky; top:0; }
-  #vdTablo th{ z-index:2; }
+  #vdTablo th, #vkTablo th{ z-index:2; }
+  .vd-sek-aktif{ outline:2px solid var(--accent); }
   /* Hücreler VARSAYILAN OLARAK BEYAZ — koşullu biçimlendirme rengi varsa inline style bunun
      üzerine yazar. Excel'de "renksiz" bir hücre nasıl görünüyorsa önizlemede de öyle görünsün
      diye BİLEREK açık/beyaz — aksi halde koyu bir sayfa arka planından görünüp yanlışlıkla
@@ -320,6 +321,29 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           <span id="vdKapaliNot" style="display:none; font-size:12px; font-weight:400; color:var(--dim);">(kapalı — açmak için tıkla)</span>
         </h2>
         <div id="vdGovde">
+        <div class="row" style="margin-bottom:10px;">
+          <button class="btn" id="vdSekBtnDuzen" data-vdsek="duzen">✎ Düzenleme</button>
+          <button class="btn" id="vdSekBtnKars" data-vdsek="kars">⇄ Karşılaştırma</button>
+        </div>
+        <div id="vdSekKars" style="display:none;">
+          <div class="hint">Elle hazırlanmış puantaj Excel'ini (bizim puantaj çıktısıyla aynı biçim) yükle; seçili ay için paneldeki puantajla karşılaştırılır, hiçbir yere kayıt yapılmaz. Kişiler satır sırasına göre değil Sicil ile eşleşir; sütunlar başlık adıyla (1–31 günler, toplamlar, TCKN, unvan…). Takım Lideri seçimi burada da geçerlidir.</div>
+          <div class="row">
+            <input type="file" id="vkDosya" accept=".xlsx,.xlsm">
+            <select id="vkSayfa" style="display:none;"></select>
+            <label><input type="checkbox" id="vkBilgi" checked> Ad / TCKN / unvan gibi bilgi sütunlarını da karşılaştır</label>
+            <button class="btn ok" id="vkBtn">⇄ Karşılaştır</button>
+          </div>
+          <div id="vkDurum" class="status"></div>
+          <div id="vkSonuc" style="display:none; margin-top:10px;">
+            <div class="row" style="margin-bottom:8px;">
+              <label>Göster: <select id="vkAlanFiltre"><option value="">Tüm alanlar</option></select></label>
+              <button class="btn" id="vkExcelBtn">⬇ Farkları Excel'e Aktar</button>
+            </div>
+            <div class="prev-wrap" style="max-height:460px;"><table class="prev" id="vkTablo"></table></div>
+            <div id="vkEksik" class="status" style="white-space:pre-wrap;"></div>
+          </div>
+        </div>
+        <div id="vdSekDuzen">
         <div class="hint">Seçili ayın VARDİYA sekmesindeki hücreleri buradan değiştirip doğrudan Drive'a kaydedersin. Takım Lideri seçimi burada da geçerlidir. Seçenekler ve varsayılan renkler ayar tablosundaki "VARDİYA SEÇENEKLER" sekmesinden gelir; her kayıt "VARDİYA DEĞİŞİKLİK" sekmesine yazılır. Seçtiğin renk Drive hücresinde, önizlemede ve Excel'de uygulanır.</div>
         <div class="row">
           <button class="btn" id="vdKayitYokBtn">🔍 Kayıt Yok'ları Göster</button>
@@ -337,8 +361,10 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           <div class="row" style="margin-bottom:8px;">
             <span style="align-self:center;">İşaretlenenlere:</span>
             <select id="vdTopluSecim"></select>
-            <label><input type="checkbox" id="vdTopluRenkKullan"> Renk</label>
+            <label><input type="checkbox" id="vdTopluRenkKullan"> Zemin</label>
             <input type="color" id="vdTopluRenk" value="#000000">
+            <label><input type="checkbox" id="vdTopluYaziKullan"> Yazı</label>
+            <input type="color" id="vdTopluYazi" value="#ffffff">
             <button class="btn" id="vdTopluBtn">Uygula</button>
             <button class="btn" id="vdTemizleBtn">Listeyi Temizle</button>
           </div>
@@ -348,6 +374,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           </div>
         </div>
         <div id="vdKayitDurum" class="status"></div>
+        </div>
         </div>
       </div>
 
@@ -3418,7 +3445,7 @@ function renderPreview(result){
       }
       // Vardiya Düzenleme'de seçilen renk her kuralın üstündedir.
       const vdR = result.vdRenk && result.vdRenk.get(`${r.rowIndex}|${c.col}`);
-      if (vdR) style += `;background:${vdR.renk};color:${vdR.yazi}`;
+      if (vdR) style += (vdR.renk ? `;background:${vdR.renk}` : '') + (vdR.yazi ? `;color:${vdR.yazi}` : '');
       // Hata değeri mi (örn. "#YOK!", "#DEĞER!")? Öyleyse KIRMIZI + gerçek hata mesajı fare
       // üzerine gelince görünsün. Değilse, hesaplanan (ve koşullu renk almayan) hücreler turuncu.
       const isError = isComputed && typeof val === 'string' && val.trim().startsWith('#');
@@ -3757,12 +3784,12 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
           const vr = result.vdRenk.get(`${r.rowIndex}|${dc.col}`);
           if (!vr) return;
           const ref = `${colNumToA1(dc.col)}${ri + 2}`;
-          const bg = hexToArgb(vr.renk) || 'FF000000', fg = hexToArgb(vr.yazi) || 'FF000000';
+          const bg = vr.renk ? hexToArgb(vr.renk) : '', fg = vr.yazi ? hexToArgb(vr.yazi) : '';
           const cell = ws.getCell(ref);
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
-          cell.font = Object.assign({}, cell.font || {}, { color: { argb: fg } });
-          ws.addConditionalFormatting({ ref, rules: [{ type: 'expression', formulae: ['TRUE'], priority: vdOncelik++,
-            style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: bg } }, font: { color: { argb: fg } } } }] });
+          const stil = {};
+          if (bg){ cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } }; stil.fill = { type: 'pattern', pattern: 'solid', bgColor: { argb: bg } }; }
+          if (fg){ cell.font = Object.assign({}, cell.font || {}, { color: { argb: fg } }); stil.font = { color: { argb: fg } }; }
+          ws.addConditionalFormatting({ ref, rules: [{ type: 'expression', formulae: ['TRUE'], priority: vdOncelik++, style: stil }] });
         });
       });
     }
@@ -3825,7 +3852,8 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
 // Puantaj ekranında, seçili ayın VARDİYA sekmesindeki hücreleri (Kayıt Yok'lar ya da istenen
 // herhangi bir personel/gün) panelden değiştirip doğrudan Drive'a yazar. Yoklama ile bağı yoktur.
 // Ayarlar ayar tablosunda (CONFIG_SHEET_ID):
-//   "VARDİYA SEÇENEKLER": A Seçenek | B Yazılacak Değer (boş = hücre boşaltılır) | C Renk (#rrggbb, boş = renksiz)
+//   "VARDİYA SEÇENEKLER": A Seçenek | B Yazılacak Değer (boş = hücre boşaltılır) | C Renk (zemin, #rrggbb, boş = renksiz)
+//                         | D Yazı Rengi (#rrggbb, boş = zemine göre otomatik: koyuda beyaz, açıkta siyah)
 //                         | E Aranacak Değerler (Kayıt Yok listesinde aranacak hücre değerleri; boşsa "Kayıt Yok")
 //   "VARDİYA DEĞİŞİKLİK": her kaydedilen değişikliğin kaydı; aynı hücrenin EN SON kaydının rengi önizleme ve
 //                         Excel'de uygulanır — tablodaki değer o kayıttaki "Yeni Değer"den farklıysa (ör. ay
@@ -3904,7 +3932,7 @@ async function vdHazirla(){
   const secenek = [], aranan = [];
   rows.slice(1).forEach(r => {
     const etiket = normalizeKey(r[0]);
-    if (etiket) secenek.push({ etiket, deger: normalizeKey(r[1]), renk: vdHex(r[2]) });
+    if (etiket) secenek.push({ etiket, deger: normalizeKey(r[1]), renk: vdHex(r[2]), yazi: vdHex(r[3]) });
     const a = normalizeKey(r[4]);
     if (a) aranan.push(trUpperDict(a));
   });
@@ -3923,8 +3951,8 @@ async function vdHazirla(){
     } catch (e){ /* sözlük okunamazsa yalnız seçenekler gelir */ }
   }
   vdSec = [
-    ...secenek.map(s => ({ etiket: s.deger === '' ? `${s.etiket} (boş bırak)` : (vdEsit(s.deger, s.etiket) ? s.etiket : `${s.etiket} → ${s.deger}`), deger: s.deger, renk: s.renk })),
-    ...param.map(v => ({ etiket: v, deger: v, renk: '' })),
+    ...secenek.map(s => ({ etiket: s.deger === '' ? `${s.etiket} (boş bırak)` : (vdEsit(s.deger, s.etiket) ? s.etiket : `${s.etiket} → ${s.deger}`), deger: s.deger, renk: s.renk, yazi: s.yazi })),
+    ...param.map(v => ({ etiket: v, deger: v, renk: '', yazi: '' })),
   ];
   vdHazir = true;
 }
@@ -3955,14 +3983,14 @@ function vdRenkHaritasi(result, kaynaklarData, kaynaklar){
     const rawRow = raw.byKey.get(normalizeMatchKey(sicil));
     result.dayCols.forEach(dc => {
       const k = vdKayitlar.get(vdAnahtar(sekme, sicil, dc.day));
-      if (!k || !k.renk) return;
+      if (!k || (!k.renk && !k.yazi)) return;
       const rc = rdc.find(d => d.day === dc.day);
       const ham = (rawRow && rc) ? normalizeKey(rawRow[rc.col]) : '';
       if (!vdEsit(ham, k.yeni)){
         uyari.push(`Vardiya düzenleme: Sicil ${displayKey(sicil)}, ${dc.day}. gün — panelden "${k.yeni || '(boş)'}" yazılmıştı, tabloda şimdi "${ham || '(boş)'}"; renk uygulanmadı.`);
         return;
       }
-      harita.set(`${r.rowIndex}|${dc.col}`, { renk: k.renk, yazi: k.yazi || vdYaziRengi(k.renk) });
+      harita.set(`${r.rowIndex}|${dc.col}`, { renk: k.renk, yazi: k.yazi || vdYaziRengi(k.renk) });   // renk boşsa yalnız yazı rengi
     });
   });
   return { harita, uyari };
@@ -4013,7 +4041,7 @@ function vdPersonelDoldur(){
 }
 function vdSatirYap(k, dc){
   return { sicil: k.sicil, ad: k.ad, takim: k.takim, col: dc.col, gun: dc.gun, tarih: dc.tarih,
-           mevcut: normalizeKey(k.row[dc.col]), secim: '', renkKullan: false, renk: '#000000', isaret: false };
+           mevcut: normalizeKey(k.row[dc.col]), secim: '', renkKullan: false, renk: '#000000', yaziKullan: false, yazi: '#ffffff', isaret: false };
 }
 
 function vdSecenekHtml(sec, bosEtiket){
@@ -4027,7 +4055,7 @@ function vdCiz(){
   islem.style.display = '';
   document.getElementById('vdTopluSecim').innerHTML = vdSecenekHtml('', '— seçenek —');
   const tumu = vdSatirlar.every(s => s.isaret);
-  let h = `<thead><tr><th><input type="checkbox" id="vdTumu"${tumu ? ' checked' : ''}></th><th>Sicil</th><th>Personel</th><th>Takım</th><th>Tarih</th><th>Mevcut</th><th>Yeni</th><th>Renk</th><th></th></tr></thead><tbody>`;
+  let h = `<thead><tr><th><input type="checkbox" id="vdTumu"${tumu ? ' checked' : ''}></th><th>Sicil</th><th>Personel</th><th>Takım</th><th>Tarih</th><th>Mevcut</th><th>Yeni</th><th>Zemin</th><th>Yazı</th><th></th></tr></thead><tbody>`;
   vdSatirlar.forEach((s, i) => {
     h += `<tr><td><input type="checkbox" data-vdi="${i}" data-vdk="isaret"${s.isaret ? ' checked' : ''}></td>
       <td>${ykEsc(s.sicil)}</td><td>${ykEsc(trUpper(s.ad))}</td><td>${ykEsc(trUpper(s.takim))}</td><td>${ykEsc(s.tarih)}</td>
@@ -4035,6 +4063,8 @@ function vdCiz(){
       <td><select data-vdi="${i}" data-vdk="secim">${vdSecenekHtml(s.secim, '— değiştirme —')}</select></td>
       <td style="white-space:nowrap;"><input type="checkbox" data-vdi="${i}" data-vdk="renkKullan" title="Renk uygula"${s.renkKullan ? ' checked' : ''}>
         <input type="color" data-vdi="${i}" data-vdk="renk" value="${s.renk}"${s.renkKullan ? '' : ' style="opacity:0.35;"'}></td>
+      <td style="white-space:nowrap;"><input type="checkbox" data-vdi="${i}" data-vdk="yaziKullan" title="Yazı rengi uygula"${s.yaziKullan ? ' checked' : ''}>
+        <input type="color" data-vdi="${i}" data-vdk="yazi" value="${s.yazi}"${s.yaziKullan ? '' : ' style="opacity:0.35;"'}></td>
       <td><button class="btn y-btn" data-vdsil="${i}" title="Listeden çıkar">✕</button></td></tr>`;
   });
   tablo.innerHTML = h + '</tbody>';
@@ -4047,6 +4077,8 @@ function vdSecimUygula(s, secim){
   const o = vdSec[+secim];
   if (o && o.renk){ s.renkKullan = true; s.renk = o.renk; }
   else s.renkKullan = false;
+  if (o && o.yazi){ s.yaziKullan = true; s.yazi = o.yazi; }
+  else s.yaziKullan = false;
 }
 
 document.getElementById('vdTablo').addEventListener('change', e => {
@@ -4057,13 +4089,18 @@ document.getElementById('vdTablo').addEventListener('change', e => {
   const s = vdSatirlar[i];
   if (k === 'isaret') s.isaret = el.checked;
   else if (k === 'renkKullan'){ s.renkKullan = el.checked; vdCiz(); }
+  else if (k === 'yaziKullan'){ s.yaziKullan = el.checked; vdCiz(); }
   else if (k === 'secim'){ vdSecimUygula(s, el.value); vdCiz(); }
 });
 document.getElementById('vdTablo').addEventListener('input', e => {
   const el = e.target;
-  if (el.getAttribute('data-vdk') !== 'renk') return;
+  const k = el.getAttribute('data-vdk');
+  if (k !== 'renk' && k !== 'yazi') return;
   const s = vdSatirlar[el.getAttribute('data-vdi')];
-  if (s){ s.renk = el.value; if (!s.renkKullan){ s.renkKullan = true; vdCiz(); } }
+  if (!s) return;
+  const bayrak = k === 'renk' ? 'renkKullan' : 'yaziKullan';
+  s[k] = el.value;
+  if (!s[bayrak]){ s[bayrak] = true; vdCiz(); }
 });
 document.getElementById('vdTablo').addEventListener('click', e => {
   const b = e.target.closest('[data-vdsil]');
@@ -4133,12 +4170,15 @@ document.getElementById('vdTopluBtn').addEventListener('click', () => {
   const secim = document.getElementById('vdTopluSecim').value;
   const renkKullan = document.getElementById('vdTopluRenkKullan').checked;
   const renk = document.getElementById('vdTopluRenk').value;
+  const yaziKullan = document.getElementById('vdTopluYaziKullan').checked;
+  const yazi = document.getElementById('vdTopluYazi').value;
   const hedef = vdSatirlar.filter(s => s.isaret);
   if (!hedef.length){ ykDurum('vdKayitDurum', 'Önce satırları işaretle.', 'warn'); return; }
-  if (secim === '' && !renkKullan){ ykDurum('vdKayitDurum', 'Bir seçenek ya da renk seç.', 'warn'); return; }
+  if (secim === '' && !renkKullan && !yaziKullan){ ykDurum('vdKayitDurum', 'Bir seçenek, zemin ya da yazı rengi seç.', 'warn'); return; }
   hedef.forEach(s => {
     if (secim !== '') vdSecimUygula(s, secim);
     if (renkKullan){ s.renkKullan = true; s.renk = renk; }
+    if (yaziKullan){ s.yaziKullan = true; s.yazi = yazi; }
   });
   vdCiz();
   ykDurum('vdKayitDurum', `${hedef.length} satıra uygulandı (henüz kaydedilmedi).`);
@@ -4184,10 +4224,10 @@ document.getElementById('vdKaydetBtn').addEventListener('click', async () => {
       if (!vdEsit(simdi, s.mevcut)){ atla.push(`${trUpper(s.ad)} ${s.tarih}: tabloda değer değişmiş ("${simdi || 'boş'}")`); return; }
       const o = vdSec[+s.secim];
       const renk = s.renkKullan ? vdHex(s.renk) : '';
-      const yazi = renk ? vdYaziRengi(renk) : '';
+      const yazi = s.yaziKullan ? vdHex(s.yazi) : (renk ? vdYaziRengi(renk) : '');
       yaz.push({ range: `'${sekme}'!${colNumToA1(ci)}${ri + 1}`, values: [[o.deger]] });
       const onceki = vdKayitlar.get(vdAnahtar(sekme, s.sicil, s.gun));
-      if (renk || (onceki && onceki.renk)) bicim.push({ ri, ci, renk, yazi });   // renk kaldırıldıysa hücre beyaza döner
+      if (renk || yazi || (onceki && (onceki.renk || onceki.yazi))) bicim.push({ ri, ci, renk, yazi });   // renk kaldırıldıysa hücre beyaz zemin / siyah yazıya döner
       kayit.push([sekme, s.sicil, trUpper(s.ad), s.tarih, simdi, o.deger, renk, yazi, kim, zamanYazi]);
       tamam.push(s);
     });
@@ -4206,10 +4246,16 @@ document.getElementById('vdKaydetBtn').addEventListener('click', async () => {
         const sh = (meta.sheets || []).find(x => x.properties.title === sekme);
         if (!sh) throw new Error('sekme kimliği bulunamadı');
         const rgb = hex => { const v = vdHex(hex); return { red: parseInt(v.slice(1, 3), 16) / 255, green: parseInt(v.slice(3, 5), 16) / 255, blue: parseInt(v.slice(5, 7), 16) / 255 }; };
-        const requests = bicim.map(b => ({ repeatCell: {
-          range: { sheetId: sh.properties.sheetId, startRowIndex: b.ri, endRowIndex: b.ri + 1, startColumnIndex: b.ci, endColumnIndex: b.ci + 1 },
-          cell: { userEnteredFormat: { backgroundColor: rgb(b.renk || '#ffffff'), textFormat: { foregroundColor: rgb(b.yazi || '#000000') } } },
-          fields: 'userEnteredFormat.backgroundColor,userEnteredFormat.textFormat.foregroundColor' } }));
+        // Yalnız yazı rengi seçildiyse zemine dokunulmaz; hiç renk yoksa (önceki renk kaldırıldı) beyaz zemin + siyah yazı.
+        const requests = bicim.map(b => {
+          const yalnizYazi = !b.renk && b.yazi;
+          return { repeatCell: {
+            range: { sheetId: sh.properties.sheetId, startRowIndex: b.ri, endRowIndex: b.ri + 1, startColumnIndex: b.ci, endColumnIndex: b.ci + 1 },
+            cell: { userEnteredFormat: yalnizYazi
+              ? { textFormat: { foregroundColor: rgb(b.yazi) } }
+              : { backgroundColor: rgb(b.renk || '#ffffff'), textFormat: { foregroundColor: rgb(b.yazi || '#000000') } } },
+            fields: yalnizYazi ? 'userEnteredFormat.textFormat.foregroundColor' : 'userEnteredFormat.backgroundColor,userEnteredFormat.textFormat.foregroundColor' } };
+        });
         await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${vdTablo.sheetId}:batchUpdate`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests }) });
       } catch (e){ renkHata = 'Drive hücre renkleri uygulanamadı: ' + e.message; }
@@ -4229,6 +4275,241 @@ document.getElementById('vdKaydetBtn').addEventListener('click', async () => {
     // Önizleme açıksa yeniden hesapla (yeni değerler ve renkler gelsin)
     if (lastComputeResult) document.getElementById('computeBtn').click();
   } catch (e){ ykDurum('vdKayitDurum', '✗ ' + e.message, 'err'); }
+});
+
+// ===== Vardiya Düzenleme › Karşılaştırma (30.11.2026) =====
+// Elle hazırlanmış puantaj Excel'i (bizim puantaj çıktısıyla aynı biçim) ile paneldeki hesaplanan
+// puantajı karşılaştırır. Hiçbir yere yazmaz. Kişiler SİCİL ile eşleşir (satır sırası önemsiz),
+// sütunlar başlık adıyla (gün sütunları 1–31, toplamlar, bilgi sütunları) eşleşir.
+let vkSonuc = null;   // { farklar, eksikler, sekme, takim }
+let vkKitap = null;   // yüklenen ExcelJS kitabı
+
+function vdSekmeGoster(ad){
+  document.getElementById('vdSekDuzen').style.display = ad === 'duzen' ? '' : 'none';
+  document.getElementById('vdSekKars').style.display = ad === 'kars' ? '' : 'none';
+  document.getElementById('vdSekBtnDuzen').classList.toggle('vd-sek-aktif', ad === 'duzen');
+  document.getElementById('vdSekBtnKars').classList.toggle('vd-sek-aktif', ad === 'kars');
+}
+document.getElementById('vdSekBtnDuzen').addEventListener('click', () => vdSekmeGoster('duzen'));
+document.getElementById('vdSekBtnKars').addEventListener('click', () => vdSekmeGoster('kars'));
+vdSekmeGoster('duzen');
+
+// ExcelJS hücre değeri → düz değer (formülde kayıtlı sonuç; hiç hesaplanmamışsa undefined)
+function vkHucre(v){
+  if (v == null) return '';
+  if (v instanceof Date) return `${ykIki(v.getUTCDate())}.${ykIki(v.getUTCMonth() + 1)}.${v.getUTCFullYear()}`;
+  if (typeof v === 'object'){
+    if (v.richText) return v.richText.map(t => t.text).join('');
+    if (v.formula != null || v.sharedFormula != null) return v.result === undefined ? undefined : (v.result && typeof v.result === 'object' && v.result.error ? v.result.error : vkHucre(v.result));
+    if (v.text != null) return v.text;
+    if (v.error) return v.error;
+    return '';
+  }
+  return v;
+}
+// Karşılaştırma için normalize: boş → '', sayı → yuvarlanmış sayı (8,5 = 8.5), metin → büyük harf
+function vkNorm(v){
+  if (v === undefined || v === null) return '';
+  const s = String(v).trim();
+  if (s === '') return '';
+  const n = typeof v === 'number' ? v : coerceNumberIfNumeric(s);
+  if (typeof n === 'number' && isFinite(n)) return 'N:' + Math.round(n * 1e6) / 1e6;
+  return 'T:' + trUpperDict(s);
+}
+function vkGoster(v){
+  if (v === undefined) return '(hesaplanmamış)';
+  if (v === null || v === '') return '(boş)';
+  return typeof v === 'number' ? String(v).replace('.', ',') : String(v);
+}
+
+// Sayfada başlık satırını bul: Sicil başlığı olan ve gün sütunları (1–31) içeren ilk 15 satırdan biri
+function vkBaslikBul(ws, anahtarAdi){
+  for (let r = 1; r <= Math.min(15, ws.rowCount); r++){
+    const h = [];
+    ws.getRow(r).eachCell({ includeEmpty: true }, (c, i) => { const v = vkHucre(c.value); h[i - 1] = v === undefined ? '' : String(v).trim(); });
+    const key = findKeyCol(h, anahtarAdi);
+    const gunSay = h.filter(x => /^\d{1,2}$/.test(x) && +x >= 1 && +x <= 31).length;
+    if (key > -1 && gunSay >= 28) return { satir: r, header: h, key };
+  }
+  return null;
+}
+
+document.getElementById('vkDosya').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  vkKitap = null; vkSonuc = null;
+  document.getElementById('vkSonuc').style.display = 'none';
+  const sel = document.getElementById('vkSayfa');
+  sel.style.display = 'none'; sel.innerHTML = '';
+  if (!f) return;
+  ykDurum('vkDurum', 'Dosya okunuyor…');
+  try {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await f.arrayBuffer());
+    const pr = projeler.find(p => p.ad === currentProject) || {};
+    const uygun = wb.worksheets.filter(ws => vkBaslikBul(ws, pr.anahtarAdi || 'Sicil'));
+    if (!uygun.length) throw new Error('Dosyada Sicil başlığı ve 1–31 gün sütunları olan bir sayfa bulunamadı.');
+    vkKitap = wb;
+    sel.innerHTML = uygun.map(ws => `<option value="${ykEsc(ws.name)}">${ykEsc(ws.name)}</option>`).join('');
+    sel.value = uygun[uygun.length - 1].name;   // bizim çıktıda puantaj son sayfadır
+    sel.style.display = uygun.length > 1 ? '' : 'none';
+    ykDurum('vkDurum', `"${f.name}" okundu${uygun.length > 1 ? ' — karşılaştırılacak sayfayı seç' : ` (sayfa: ${sel.value})`}. "Karşılaştır"a bas.`, 'ok');
+  } catch (err){ ykDurum('vkDurum', '✗ ' + err.message, 'err'); }
+});
+
+// Her karşılaştırmada Hesapla yeniden çalıştırılır (seçili ay/takım ve Drive'daki son hal) ve bitmesi beklenir
+async function vkHesaplamaHazir(){
+  const once = lastComputeResult;
+  document.getElementById('computeBtn').click();
+  for (let i = 0; i < 300; i++){
+    await new Promise(r => setTimeout(r, 200));
+    if (lastComputeResult !== once) return lastComputeResult;
+    if (/✗/.test(document.getElementById('computeStatus').textContent)) break;
+  }
+  throw new Error('Puantaj hesaplanamadı — önce "Hesapla"ya bas.');
+}
+
+document.getElementById('vkBtn').addEventListener('click', async () => {
+  if (!vkKitap){ ykDurum('vkDurum', '✗ Önce Excel dosyasını seç.', 'err'); return; }
+  ykDurum('vkDurum', 'Karşılaştırılıyor…');
+  try {
+    const sonuc = await vkHesaplamaHazir();
+    const pr = projeler.find(p => p.ad === currentProject) || {};
+    const anahtar = pr.anahtarAdi || 'Sicil';
+    const ws = vkKitap.getWorksheet(document.getElementById('vkSayfa').value);
+    const bb = vkBaslikBul(ws, anahtar);
+    const bilgiDahil = document.getElementById('vkBilgi').checked;
+
+    // Sistem tarafı: Sicil → { r, orig }
+    const keyIdx = result => result.ciktiKeyCol;
+    const sistem = new Map();
+    sonuc.results.forEach(r => {
+      const orig = sonuc.dataRows[r.rowIndex];
+      const k = normalizeMatchKey(orig[keyIdx(sonuc)]);
+      if (k) sistem.set(k, { r, orig });
+    });
+    const adAdlari = String(pr.adSutunlari || '').split(',').map(x => normalizeLabelKey(x)).filter(Boolean);
+    const adSutun = sonuc.columns.find(c => adAdlari.includes(normalizeLabelKey(c.label)));
+    const sistemDeger = (kay, c) => c.kind !== 'info' ? kay.r.updates[c.col] : kay.orig[c.col];
+    const sistemAd = kay => adSutun ? trUpper(sistemDeger(kay, adSutun)) : '';
+
+    // Sütun eşleşmesi (başlık adıyla)
+    const sisKol = new Map(sonuc.columns.map(c => [normalizeLabelKey(c.label), c]));
+    const sistemAnahtarEt = normalizeLabelKey(sonuc.columns.find(c => c.col === sonuc.ciktiKeyCol)?.label || anahtar);
+    const eslesen = [], yalnizExcel = [];
+    bb.header.forEach((h, i) => {
+      if (!h || i === bb.key) return;
+      const c = sisKol.get(normalizeLabelKey(h));
+      if (!c){ yalnizExcel.push(h); return; }
+      if (normalizeLabelKey(c.label) === sistemAnahtarEt) return;
+      if (c.kind === 'info' && !bilgiDahil) return;
+      eslesen.push({ i, c, ad: c.label });
+    });
+    const excelEt = new Set(bb.header.map(normalizeLabelKey));
+    const yalnizSistem = sonuc.columns.filter(c => !excelEt.has(normalizeLabelKey(c.label))).map(c => c.label);
+
+    // Excel satırları
+    const takim = document.getElementById('takimFiltre').value;
+    const vardiyaCfg = lastKaynaklarConfig && lastKaynaklarConfig.find(k => k.rolu === 'Kaynak' && k.periyotDeseni.trim() !== '');
+    const vardiyaHam = vardiyaCfg && lastKaynaklarData ? lastKaynaklarData[vardiyaCfg.kaynakAdi] : null;
+    const farklar = [], eksikler = [], gorulen = new Set();
+    let hesaplanmamis = 0;
+    for (let rn = bb.satir + 1; rn <= ws.rowCount; rn++){
+      const row = ws.getRow(rn);
+      const hucre = i => vkHucre(row.getCell(i + 1).value);
+      const sicilHam = hucre(bb.key);
+      const k = normalizeMatchKey(sicilHam);
+      if (!k) continue;
+      const exAd = adSutun ? (() => { const j = bb.header.findIndex(h => adAdlari.includes(normalizeLabelKey(h))); return j > -1 ? trUpper(hucre(j)) : ''; })() : '';
+      if (gorulen.has(k)){ eksikler.push({ sicil: displayKey(sicilHam), ad: exAd, durum: `Excel'de birden fazla satırda (satır ${rn})` }); continue; }
+      gorulen.add(k);
+      const kay = sistem.get(k);
+      if (!kay){
+        // Takım lideri seçiliyse başka takımdakiler sayılmaz; yalnız "Tümü"nde sistemde olmayan raporlanır
+        const baskaTakim = takim && vardiyaHam && vardiyaHam.byKey && vardiyaHam.byKey.has(k);
+        if (!takim) eksikler.push({ sicil: displayKey(sicilHam), ad: exAd, durum: "Excel'de var, sistemde (bu ay) yok" });
+        else if (!baskaTakim) { /* seçili takım dışında ya da listede yok: sayılmaz */ }
+        continue;
+      }
+      eslesen.forEach(m => {
+        const ex = hucre(m.i);
+        if (ex === undefined){ hesaplanmamis++; return; }
+        const si = sistemDeger(kay, m.c);
+        if (typeof si === 'string' && si.trim().startsWith('=')) return;   // sistemde formül metni: karşılaştırılmaz
+        if (vkNorm(ex) !== vkNorm(si)) farklar.push({ sicil: displayKey(sicilHam), ad: sistemAd(kay) || exAd, alan: m.c.kind === 'day' ? `${m.ad}. gün` : m.ad, sistem: si, excel: ex, gunMu: m.c.kind === 'day' });
+      });
+    }
+    sistem.forEach((kay, k) => {
+      if (!gorulen.has(k)) eksikler.push({ sicil: displayKey(kay.orig[sonuc.ciktiKeyCol]), ad: sistemAd(kay), durum: "Sistemde var, Excel'de yok" });
+    });
+
+    vkSonuc = { farklar, eksikler, sekme: vdSekme(), takim, yalnizExcel, yalnizSistem, hesaplanmamis, kisi: gorulen.size };
+    vkCiz();
+    const kisiFark = new Set(farklar.map(f => f.sicil)).size;
+    ykDurum('vkDurum', farklar.length || eksikler.length
+      ? `${vkSonuc.sekme}${takim ? ' · ' + takim : ''}: ${gorulen.size} kişi karşılaştırıldı — ${kisiFark} kişide ${farklar.length} farklı hücre${eksikler.length ? `, ${eksikler.length} eşleşmeyen kişi` : ''}.`
+      : `${vkSonuc.sekme}${takim ? ' · ' + takim : ''}: ${gorulen.size} kişi karşılaştırıldı — fark yok, Excel sistemle uyuşuyor.`, farklar.length || eksikler.length ? 'warn' : 'ok');
+  } catch (err){ ykDurum('vkDurum', '✗ ' + err.message, 'err'); }
+});
+
+function vkCiz(){
+  const S = vkSonuc;
+  document.getElementById('vkSonuc').style.display = '';
+  const alanSel = document.getElementById('vkAlanFiltre');
+  const secili = alanSel.value;
+  const alanlar = [...new Set(S.farklar.map(f => f.alan))];
+  alanSel.innerHTML = '<option value="">Tüm alanlar</option><option value="__gun">Yalnız gün sütunları</option><option value="__diger">Gün dışı sütunlar</option>' +
+    alanlar.map(a => `<option value="${ykEsc(a)}">${ykEsc(a)}</option>`).join('');
+  if ([...alanSel.options].some(o => o.value === secili)) alanSel.value = secili;
+  const goster = vkFiltreli();
+  let h = '<thead><tr><th>Sicil</th><th>Personel</th><th>Alan</th><th>Sistem</th><th>Excel</th></tr></thead><tbody>';
+  goster.forEach(f => {
+    h += `<tr><td>${ykEsc(f.sicil)}</td><td>${ykEsc(f.ad)}</td><td>${ykEsc(f.alan)}</td><td>${ykEsc(vkGoster(f.sistem))}</td><td style="background:#fde2e2;">${ykEsc(vkGoster(f.excel))}</td></tr>`;
+  });
+  if (!goster.length) h += '<tr><td colspan="5">Fark yok.</td></tr>';
+  document.getElementById('vkTablo').innerHTML = h + '</tbody>';
+  const notlar = [];
+  if (S.eksikler.length) notlar.push('Eşleşmeyen kişiler:\n' + S.eksikler.map(e => `• ${e.sicil} ${e.ad} — ${e.durum}`).join('\n'));
+  if (S.yalnizExcel.length) notlar.push("Sistemde karşılığı olmayan Excel sütunları (karşılaştırılmadı): " + S.yalnizExcel.join(', '));
+  if (S.yalnizSistem.length) notlar.push("Excel'de olmayan sistem sütunları: " + S.yalnizSistem.join(', '));
+  if (S.hesaplanmamis) notlar.push(`${S.hesaplanmamis} formül hücresinin kayıtlı sonucu yok (dosya Excel'de açılıp kaydedilmemiş) — bu hücreler karşılaştırılmadı.`);
+  document.getElementById('vkEksik').textContent = notlar.join('\n\n');
+}
+function vkFiltreli(){
+  const a = document.getElementById('vkAlanFiltre').value;
+  return vkSonuc.farklar.filter(f => !a || (a === '__gun' ? f.gunMu : a === '__diger' ? !f.gunMu : f.alan === a));
+}
+document.getElementById('vkAlanFiltre').addEventListener('change', () => { if (vkSonuc) vkCiz(); });
+
+document.getElementById('vkExcelBtn').addEventListener('click', async () => {
+  if (!vkSonuc) return;
+  const S = vkSonuc;
+  const wb = new ExcelJS.Workbook();
+  wb.creator = wb.lastModifiedBy = 'Zafer Çolak'; wb.created = wb.modified = new Date();
+  const kenar = { top: { style: 'thin', color: { argb: 'FF000000' } }, left: { style: 'thin', color: { argb: 'FF000000' } }, bottom: { style: 'thin', color: { argb: 'FF000000' } }, right: { style: 'thin', color: { argb: 'FF000000' } } };
+  const sayfa = (ad, baslik, kolonlar, satirlar) => {
+    const ws = wb.addWorksheet(ad, { views: [{ showGridLines: false }] });
+    ws.mergeCells(1, 1, 1, kolonlar.length);
+    const t = ws.getCell(1, 1);
+    t.value = baslik; t.font = { bold: true, size: 12 }; t.alignment = { horizontal: 'center', vertical: 'middle' };
+    const hr = ws.getRow(2);
+    kolonlar.forEach((k, i) => { const c = hr.getCell(i + 1); c.value = k.ad; c.font = { bold: true }; c.border = kenar; c.alignment = { horizontal: 'center' }; ws.getColumn(i + 1).width = k.gen; });
+    satirlar.forEach((r, ri) => {
+      const row = ws.getRow(ri + 3);
+      r.forEach((v, i) => { const c = row.getCell(i + 1); c.value = v; c.border = kenar; });
+    });
+  };
+  const ust = `${S.sekme}${S.takim ? ' - ' + trUpper(S.takim) : ''}`;
+  sayfa('Farklar', `PUANTAJ KARŞILAŞTIRMA - ${ust}`,
+    [{ ad: 'Sicil', gen: 10 }, { ad: 'Personel', gen: 28 }, { ad: 'Alan', gen: 12 }, { ad: 'Sistem', gen: 16 }, { ad: 'Excel', gen: 16 }],
+    vkFiltreli().map(f => [f.sicil, f.ad, f.alan, vkGoster(f.sistem), vkGoster(f.excel)]));
+  if (S.eksikler.length) sayfa('Eşleşmeyenler', `EŞLEŞMEYEN PERSONEL - ${ust}`,
+    [{ ad: 'Sicil', gen: 10 }, { ad: 'Personel', gen: 28 }, { ad: 'Durum', gen: 34 }],
+    S.eksikler.map(e => [e.sicil, e.ad, e.durum]));
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = `${S.sekme} Puantaj Karşılaştırma${S.takim ? ' - ' + trUpper(S.takim) : ''}.xlsx`;
+  document.body.appendChild(a); a.click(); a.remove();
 });
 </script>
 <script>

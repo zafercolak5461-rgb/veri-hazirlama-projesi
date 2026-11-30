@@ -403,7 +403,11 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
         </div>
         <div id="templateStatus" class="status"></div>
 
-        <h2 style="margin-top:22px;">Koşullu Biçimlendirme</h2>
+        <h2 id="kbBaslik" style="margin-top:22px; cursor:pointer; user-select:none; display:flex; align-items:center; gap:8px;" title="Aç / kapat">
+          <span id="kbOk" style="display:inline-block; width:14px;">▾</span> Koşullu Biçimlendirme
+          <span id="kbSayi" style="font-size:12px; font-weight:400; color:var(--dim);"></span>
+        </h2>
+        <div id="kbGovde">
         <div class="hint">Belirli bir sütundaki DEĞERE göre hücreyi renklendirir (örn. "HT" hücrelerini gri, 8'den büyük hücreleri sarı yap). Excel'in kendi native koşullu biçimlendirmesi olarak yazılır — Excel'de açtığında Ana Sayfa → Koşullu Biçimlendirme'den görüp düzenleyebilirsin.</div>
 
         <div class="row" style="margin-bottom:10px;">
@@ -414,6 +418,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
 
         <table class="prev" id="condFormatTable" style="margin-top:10px;"></table>
         <button class="btn" id="addCondRuleBtn" style="margin-top:10px;">+ Kural Ekle</button>
+        </div>
 
         <h2 style="margin-top:22px;">Alt Toplam / Excel Tablosu</h2>
         <div class="hint">Açarsan, üretilen .xlsx'te veri gerçek bir Excel Tablosuna dönüştürülür ve en alta bir "Toplam Satırı" eklenir — hangi sütun için Toplam/Ortalama/Maksimum/Minimum istediğini SEN Excel'i açtığında, o satırdaki her hücreye tıklayıp açılan menüden seçersin. Biz burada hiçbir hesap türü önceden seçmiyoruz, senin renklerine/koşullu biçimlendirmene dokunmaz.</div>
@@ -2026,7 +2031,22 @@ let condRuleIdSeq = 1;
 const GROUP_ALL_DAYS = '__ALL_DAYS__';
 const GROUP_ALL_CATEGORIES = '__ALL_CATEGORIES__';
 
+// Koşullu Biçimlendirme bölümünü aç/kapat — son durum bu tarayıcıda hatırlanır (30.11.2026).
+function kbSayiGuncelle(){
+  const kapali = document.getElementById('kbGovde').style.display === 'none';
+  document.getElementById('kbSayi').textContent = `(${kosulluBicimlendirme.length} kural${kapali ? ' — açmak için tıkla' : ''})`;
+}
+function kbKatla(kapali){
+  document.getElementById('kbGovde').style.display = kapali ? 'none' : '';
+  document.getElementById('kbOk').textContent = kapali ? '▸' : '▾';
+  try { localStorage.setItem('kbKapali', kapali ? '1' : '0'); } catch (e){}
+  kbSayiGuncelle();
+}
+document.getElementById('kbBaslik').addEventListener('click', () => kbKatla(document.getElementById('kbGovde').style.display !== 'none'));
+try { kbKatla(localStorage.getItem('kbKapali') !== '0'); } catch (e){ kbKatla(true); }
+
 function renderCondFormatTable(){
+  kbSayiGuncelle();
   const wrap = document.getElementById('condFormatTable');
   const cols = [{label:'Metrik (sütun başlığı)'},{label:'Operatör'},{label:'Değer1'},{label:'Değer2'},{label:'Renk'},{label:'Yazı Rengi'},{label:'Öncelik'},{label:''}];
   const head = '<tr>' + cols.map(c => `<th>${c.label}</th>`).join('') + '</tr>';

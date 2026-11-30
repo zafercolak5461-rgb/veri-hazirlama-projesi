@@ -3868,7 +3868,15 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
     // Toplam/Ortalama/Maks/Min ÖNCEDEN SEÇİLMİYOR — Excel'de açtığında alt satırdaki her
     // hücreye tıklayıp kendi seçimini kendin yaparsın.
     if (document.getElementById('exportAsTableChk').checked){
-      const tableCols = result.columns.map(c => ({ name: String(c.label) }));
+      // Tablo yalnız A'dan başlayıp ARALIKSIZ devam eden sütunları kapsar. Şablonda bilerek bırakılmış boş
+      // sütundan (ör. YEMEK ÜCRETİ ile saat sayaçları arası) sonrakiler tablo dışında, yazıldıkları yerde kalır —
+      // aksi halde tablo onları sola kaydırıp boşluğu yok ediyor ve eski yerlerinde artık bırakıyordu (30.11.2026).
+      const tabloKolonlari = [];
+      for (const c of [...result.columns].sort((x, y) => x.col - y.col)){
+        if (c.col !== tabloKolonlari.length) break;
+        tabloKolonlari.push(c);
+      }
+      const tableCols = tabloKolonlari.map(c => ({ name: String(c.label) }));
       const tableName = sanitizeSheetName(currentProject || 'Cikti').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60) || 'Tablo';
       // ÖNEMLİ: addTable'ın rows parametresi, verdiğin ne olursa olsun hücrenin üzerine
       // YAZIYOR — az önce yazdığımız CANLI FORMÜLLERİ (Formüllü Aktarım Türü) düz sayıya
@@ -3877,7 +3885,7 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
       // GERİ OKUYUP aynen veriyoruz — birebir fidelite, hiçbir formül kaybolmasın diye.
       const rowsForTable = result.results.map((r, ri) => {
         const excelRowNum = ri + 2;
-        return result.columns.map(c => ws.getRow(excelRowNum).getCell(c.col + 1).value);
+        return tabloKolonlari.map(c => ws.getRow(excelRowNum).getCell(c.col + 1).value);
       });
       ws.addTable({
         name: tableName, ref: 'A1', headerRow: true, totalsRow: true,

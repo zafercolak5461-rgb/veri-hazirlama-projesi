@@ -1798,6 +1798,7 @@ function computeGeneric(kaynaklarData, kaynaklarConfig, hesaplamalarConfig, cikt
   let nextCol = ciktiHeader.length;
   activeHesaplamalar.forEach(h => {
     if (h.sutunAdi === GUNLER_REZERVE) return; // "GÜNLER" bir çıktı sütunu değil, özel bir dönüşüm tanımıdır
+    if (h.aktarimTuru === 'Sabit') return;      // Sabitler (ör. YolUcretOrani) formüllerde kullanılır; şablonda başlığı yoksa çıktıya sütun olarak eklenmez (30.11.2026)
     if (seenLabels.has(h.sutunAdi)) return;
     columns.push({ col: nextCol++, label: h.sutunAdi, kind: 'hesaplama', sayiFormat: h.sayiFormat || '' });
     seenLabels.add(h.sutunAdi);

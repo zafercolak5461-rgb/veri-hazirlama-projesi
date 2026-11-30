@@ -4465,11 +4465,18 @@ document.getElementById('vkBtn').addEventListener('click', async () => {
 
     // Sistem tarafı: Sicil → { r, orig }
     const keyIdx = result => result.ciktiKeyCol;
+    // VARDİYA'da satırı olmayan kişiler (ör. her ay unvanla eklenen Grup Yöneticisi) panelde hesaplanmadığı
+    // için karşılaştırmaya hiç alınmaz — ne fark ne "eşleşmeyen" olarak görünürler (30.11.2026).
+    const vCfg = lastKaynaklarConfig && lastKaynaklarConfig.find(k => k.rolu === 'Kaynak' && k.periyotDeseni.trim() !== '');
+    const vHam = vCfg && lastKaynaklarData ? lastKaynaklarData[vCfg.kaynakAdi] : null;
+    const hesaplanmayan = new Set();
     const sistem = new Map();
     sonuc.results.forEach(r => {
       const orig = sonuc.dataRows[r.rowIndex];
       const k = normalizeMatchKey(orig[keyIdx(sonuc)]);
-      if (k) sistem.set(k, { r, orig });
+      if (!k) return;
+      if (vHam && vHam.byKey && !vHam.byKey.has(k)){ hesaplanmayan.add(k); return; }
+      sistem.set(k, { r, orig });
     });
     const adAdlari = String(pr.adSutunlari || '').split(',').map(x => normalizeLabelKey(x)).filter(Boolean);
     const adSutun = sonuc.columns.find(c => adAdlari.includes(normalizeLabelKey(c.label)));
@@ -4496,13 +4503,13 @@ document.getElementById('vkBtn').addEventListener('click', async () => {
     const vardiyaCfg = lastKaynaklarConfig && lastKaynaklarConfig.find(k => k.rolu === 'Kaynak' && k.periyotDeseni.trim() !== '');
     const vardiyaHam = vardiyaCfg && lastKaynaklarData ? lastKaynaklarData[vardiyaCfg.kaynakAdi] : null;
     const farklar = [], eksikler = [], gorulen = new Set();
-    let hesaplanmamis = 0;
+    let hesaplanmamis = 0, karsilastirilan = 0;
     for (let rn = bb.satir + 1; rn <= ws.rowCount; rn++){
       const row = ws.getRow(rn);
       const hucre = i => vkHucre(row.getCell(i + 1).value);
       const sicilHam = hucre(bb.key);
       const k = normalizeMatchKey(sicilHam);
-      if (!k) continue;
+      if (!k || hesaplanmayan.has(k)) continue;
       const exAd = adSutun ? (() => { const j = bb.header.findIndex(h => adAdlari.includes(normalizeLabelKey(h))); return j > -1 ? trUpper(hucre(j)) : ''; })() : '';
       if (gorulen.has(k)){ eksikler.push({ sicil: displayKey(sicilHam), ad: exAd, durum: `Excel'de birden fazla satırda (satır ${rn})` }); continue; }
       gorulen.add(k);
@@ -4514,6 +4521,7 @@ document.getElementById('vkBtn').addEventListener('click', async () => {
         else if (!baskaTakim) { /* seçili takım dışında ya da listede yok: sayılmaz */ }
         continue;
       }
+      karsilastirilan++;
       eslesen.forEach(m => {
         const ex = hucre(m.i);
         if (ex === undefined){ hesaplanmamis++; return; }
@@ -4526,12 +4534,12 @@ document.getElementById('vkBtn').addEventListener('click', async () => {
       if (!gorulen.has(k)) eksikler.push({ sicil: displayKey(kay.orig[sonuc.ciktiKeyCol]), ad: sistemAd(kay), durum: "Sistemde var, Excel'de yok" });
     });
 
-    vkSonuc = { farklar, eksikler, sekme: vdSekme(), takim, yalnizExcel, yalnizSistem, hesaplanmamis, kisi: gorulen.size };
+    vkSonuc = { farklar, eksikler, sekme: vdSekme(), takim, yalnizExcel, yalnizSistem, hesaplanmamis, kisi: karsilastirilan };
     vkCiz();
     const kisiFark = new Set(farklar.map(f => f.sicil)).size;
     ykDurum('vkDurum', farklar.length || eksikler.length
-      ? `${vkSonuc.sekme}${takim ? ' · ' + takim : ''}: ${gorulen.size} kişi karşılaştırıldı — ${kisiFark} kişide ${farklar.length} farklı hücre${eksikler.length ? `, ${eksikler.length} eşleşmeyen kişi` : ''}.`
-      : `${vkSonuc.sekme}${takim ? ' · ' + takim : ''}: ${gorulen.size} kişi karşılaştırıldı — fark yok, Excel sistemle uyuşuyor.`, farklar.length || eksikler.length ? 'warn' : 'ok');
+      ? `${vkSonuc.sekme}${takim ? ' · ' + takim : ''}: ${karsilastirilan} kişi karşılaştırıldı — ${kisiFark} kişide ${farklar.length} farklı hücre${eksikler.length ? `, ${eksikler.length} eşleşmeyen kişi` : ''}.`
+      : `${vkSonuc.sekme}${takim ? ' · ' + takim : ''}: ${karsilastirilan} kişi karşılaştırıldı — fark yok, Excel sistemle uyuşuyor.`, farklar.length || eksikler.length ? 'warn' : 'ok');
   } catch (err){ ykDurum('vkDurum', '✗ ' + err.message, 'err'); }
 });
 

@@ -731,7 +731,11 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
         <div class="page-sub">ALO 183 ve ALO 144'ün seçilen günü, bu ayın 1'inden bir önceki güne kadarki dönemi ve geçen ayın aynı aralığı. Veriler <b>Aile ve Sosyal Hizmetler Bakanlığı</b> dosyasından yalnız okunur; sütun başlıktaki tarihe, satır A sütunundaki ada göre bulunur. Günün rakamı dosyada yoksa kutuya sen yazarsın.</div>
         <div class="card">
           <div class="row">
-            <label>Tarih: <input type="date" id="gtTarih"></label>
+            <span style="display:inline-flex; align-items:center; gap:6px;">
+              <button class="btn" id="gtOncekiGun" title="Önceki gün" style="padding:6px 10px;">◀</button>
+              <label>Tarih: <input type="date" id="gtTarih"></label>
+              <button class="btn" id="gtSonrakiGun" title="Sonraki gün" style="padding:6px 10px;">▶</button>
+            </span>
             <button class="btn primary" id="gtGetirBtn">▶ Getir</button>
             <button class="btn" id="gtExcelBtn" disabled>⬇ Excel'e Aktar</button>
             <button class="btn" id="gtResimKopyaBtn" disabled title="Tabloyu resim olarak panoya kopyalar (WhatsApp'a Ctrl+V)">📋 Resmi Kopyala</button>
@@ -8703,15 +8707,41 @@ async function gtGetir(){
     gtCiz();
   } catch(err){ ykDurum('gtDurum', '✗ ' + err.message, 'err'); }
 }
-document.getElementById('gtGetirBtn').addEventListener('click', gtGetir);
-document.getElementById('gtTarih').addEventListener('change', () => { if (gt) gtGetir(); });
+// ◀ ▶ gün okları (03.12.2026): tarihi bir gün kaydırır ve tabloyu hemen getirir; bugünden ileri gidilmez.
+// Yükleme sürerken oklar kapalı (art arda basınca istekler karışmasın).
+let gtYukleniyor = false;
+const gtBugunIso = () => ykTarihToIso(ykTarih(new Date()));
+function gtOkDurum(){
+  const v = document.getElementById('gtTarih').value;
+  document.getElementById('gtOncekiGun').disabled = gtYukleniyor || !v;
+  document.getElementById('gtSonrakiGun').disabled = gtYukleniyor || !v || v >= gtBugunIso();
+}
+async function gtGetirKilitli(){
+  if (gtYukleniyor) return;
+  gtYukleniyor = true; gtOkDurum();
+  try { await gtGetir(); } finally { gtYukleniyor = false; gtOkDurum(); }
+}
+function gtGunKaydir(n){
+  const el = document.getElementById('gtTarih');
+  if (gtYukleniyor || !el.value) return;
+  const [y, a, g] = el.value.split('-').map(Number);
+  const t = new Date(y, a - 1, g + n);
+  const iso = `${t.getFullYear()}-${ykIki(t.getMonth() + 1)}-${ykIki(t.getDate())}`;
+  if (iso > gtBugunIso()) return;
+  el.value = iso; gtGetirKilitli();
+}
+document.getElementById('gtOncekiGun').addEventListener('click', () => gtGunKaydir(-1));
+document.getElementById('gtSonrakiGun').addEventListener('click', () => gtGunKaydir(1));
+document.getElementById('gtGetirBtn').addEventListener('click', gtGetirKilitli);
+document.getElementById('gtTarih').addEventListener('change', () => { gtOkDurum(); if (gt) gtGetirKilitli(); });
 document.getElementById('gtTemizleBtn').addEventListener('click', () => {
   if (!gt) return; gtGirdi = {}; gtGirdiSakla(); gtCiz(); ykDurum('gtDurum', 'Elle girilen rakamlar silindi; dosyadaki değerler kaldı.', 'ok');
 });
 function gtSayfasi(){
   const el = document.getElementById('gtTarih');
-  if (!el.value) el.value = ykTarihToIso(ykTarih(new Date()));
-  if (!gt) gtGetir();
+  if (!el.value) el.value = gtBugunIso();
+  gtOkDurum();
+  if (!gt) gtGetirKilitli();
 }
 
 // ---------- Excel (şablon düzeni: B–F ALO 183, G:H açıklama, I–M ALO 144) ----------

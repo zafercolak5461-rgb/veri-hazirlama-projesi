@@ -8347,7 +8347,7 @@ document.getElementById('gvKosulKaydet').addEventListener('click', async () => {
 // ============================================================================
 // ===== GÜNLÜK TABLO (16.11.2026) =====
 // Akşam hazırlanan ALO 183 / ALO 144 karşılaştırma tablosu: seçilen günün sütunu, bu ayın 1'inden bir önceki güne
-// kadarki dönem ve geçen ayın aynı aralığı. Veri bakanlık dosyasından (Aile ve Sosyal Hizmetler Bakanlığı) YALNIZ OKUNUR.
+// kadarki dönem ve geçen ayın aynı aralığı (ayın 1'inde: geçen ayın tamamı ve ondan önceki ay). Veri bakanlık dosyasından (Aile ve Sosyal Hizmetler Bakanlığı) YALNIZ OKUNUR.
 // Satırlar, hangi bakanlık satırından alınacağı ve hesap türü koda gömülü değil: Drive > ALO-144 > "GÜNLÜK TABLO AYARLARI" dosyası (aşağıya bkz.).
 // Bakanlık sekmelerinde sütun BAŞLIKTAKİ TARİHE ("13-Kas"), satır A SÜTUNUNDAKİ ADA göre bulunur; sayarak değil.
 // Bulunamayan / iki kez geçen tarih ya da satır tahmin edilmez: uyarı verilir, hücre boş kalır.
@@ -8441,14 +8441,19 @@ function gtSatirlar(satirlar){
   cift.forEach(k => map.delete(k));
   return { map, cift };
 }
-// Seçilen gün → dönemler. Ayın 1'i ise dönemler boş.
+// Seçilen gün → dönemler. Ay içinde: bu ayın 1'i → dünkü gün, karşılaştırma geçen ayın aynı aralığı.
+// Ayın 1'i (03.12.2026): bu dönem = geçen ayın tamamı (01–30.11), karşılaştırma = ondan önceki ayın aynı gün sayısı (01–30.10);
+// o ay kısaysa sonu kırpılır (1 Mart → 01–28.02 ile 01–28.01).
 function gtDonemler(tarih){
   const [g, a, y] = tarih.split('.').map(Number);
   const gunler = (yil, ay, son) => { const l = []; for (let d = 1; d <= son; d++) l.push(ykIki(d) + '.' + ykIki(ay) + '.' + yil); return l; };
   const etiket = l => !l.length ? '' : (l.length === 1 ? l[0] : `${l[0].slice(0, 2)}-${l[l.length - 1]}`);
-  const oa = a === 1 ? 12 : a - 1, oy = a === 1 ? y - 1 : y;
-  const oaSon = new Date(oy, oa, 0).getDate();
-  const bu = gunler(y, a, g - 1), once = gunler(oy, oa, Math.min(g - 1, oaSon));
+  const geri = (ay, yil) => ay === 1 ? [12, yil - 1] : [ay - 1, yil];
+  const ayGun = (yil, ay) => new Date(yil, ay, 0).getDate();
+  let ba = a, by = y, bSon = g - 1;
+  if (g === 1){ [ba, by] = geri(a, y); bSon = ayGun(by, ba); }
+  const [oa, oy] = geri(ba, by);
+  const bu = gunler(by, ba, bSon), once = gunler(oy, oa, Math.min(bSon, ayGun(oy, oa)));
   return { gun: tarih, bu, once, buEtiket: etiket(bu), onceEtiket: etiket(once) };
 }
 // Ayar sekmesi → { satirlar:[{ad,bolum,kaynak:{183,144},hesap,formul,bicim}], ayar:{} , hatalar:[] }
@@ -8691,7 +8696,6 @@ async function gtGetir(){
       catch(err){ taraf[tr] = { deger:{}, ham:{}, kaynakNot:{}, uyarilar: [`${tr}: "${sekmeAd}" sekmesi okunamadı (${err.message.slice(0, 120)}).`] }; }
       uyarilar.push(...taraf[tr].uyarilar);
     }
-    if (!d.bu.length) uyarilar.unshift('Ayın 1. günü: dönem sütunları boş.');
     gt = { tarih: t, d, ayar, taraf, uyarilar };
     gtGirdi = gtGirdiYukle(t);
     const bos = GT_TARAF.map(tr => [tr, gt.ayar.satirlar.filter(s => !s.formul && s.bolum !== 'Kontrol' && gtGunDegerleri(tr)[s.ad] == null && !gt.taraf[tr].ham[s.ad]).length]).filter(x => x[1]);

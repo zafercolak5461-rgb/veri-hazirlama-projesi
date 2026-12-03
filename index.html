@@ -735,6 +735,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
               <button class="btn" id="gtOncekiGun" title="Önceki gün" style="padding:6px 10px;">◀</button>
               <label>Tarih: <input type="date" id="gtTarih"></label>
               <button class="btn" id="gtSonrakiGun" title="Sonraki gün" style="padding:6px 10px;">▶</button>
+              <button class="btn" id="gtBugunBtn" title="Bugüne git" style="padding:6px 10px;">Bugün</button>
             </span>
             <button class="btn primary" id="gtGetirBtn">▶ Getir</button>
             <button class="btn" id="gtExcelBtn" disabled>⬇ Excel'e Aktar</button>
@@ -8707,7 +8708,7 @@ async function gtGetir(){
     gtCiz();
   } catch(err){ ykDurum('gtDurum', '✗ ' + err.message, 'err'); }
 }
-// ◀ ▶ gün okları (03.12.2026): tarihi bir gün kaydırır ve tabloyu hemen getirir; bugünden ileri gidilmez.
+// ◀ ▶ gün okları ve Bugün düğmesi (03.12.2026): tarihi bir gün kaydırır ve tabloyu hemen getirir; bugünden ileri gidilmez.
 // Yükleme sürerken oklar kapalı (art arda basınca istekler karışmasın).
 let gtYukleniyor = false;
 const gtBugunIso = () => ykTarihToIso(ykTarih(new Date()));
@@ -8715,6 +8716,7 @@ function gtOkDurum(){
   const v = document.getElementById('gtTarih').value;
   document.getElementById('gtOncekiGun').disabled = gtYukleniyor || !v;
   document.getElementById('gtSonrakiGun').disabled = gtYukleniyor || !v || v >= gtBugunIso();
+  document.getElementById('gtBugunBtn').disabled = gtYukleniyor || v === gtBugunIso();
 }
 async function gtGetirKilitli(){
   if (gtYukleniyor) return;
@@ -8732,6 +8734,7 @@ function gtGunKaydir(n){
 }
 document.getElementById('gtOncekiGun').addEventListener('click', () => gtGunKaydir(-1));
 document.getElementById('gtSonrakiGun').addEventListener('click', () => gtGunKaydir(1));
+document.getElementById('gtBugunBtn').addEventListener('click', () => { if (gtYukleniyor) return; const el = document.getElementById('gtTarih'); if (el.value === gtBugunIso()) return; el.value = gtBugunIso(); gtGetirKilitli(); });
 document.getElementById('gtGetirBtn').addEventListener('click', gtGetirKilitli);
 document.getElementById('gtTarih').addEventListener('change', () => { gtOkDurum(); if (gt) gtGetirKilitli(); });
 document.getElementById('gtTemizleBtn').addEventListener('click', () => {

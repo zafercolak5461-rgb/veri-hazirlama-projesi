@@ -4952,7 +4952,7 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris){
     if (ozelAktif && !ozelIzin) aciklama.push(p.ozel);
     kisiler.push({ sicil: p.sicil, ad: p.ad, tegsoft: p.tegsoft, gorev: p.gorev, takim: p.takim || '', rg, vardiya: vardiyaSon, gercekVardiya, planVal, driveVal, login,
                    durum, sebepGrup, sebepAd, girisSebep, hattanCikti, manuel: man, elleGiris: elleGirisVar, aciklama: aciklama.filter(Boolean).join(' · '),
-                   planli: planli && !calismiyor, satirAd: vardiyaSon && !calismiyor ? `${vardiyaSon} (${rg})` : '',
+                   planli: planli && !calismiyor, satirAd: vardiyaSon && !calismiyor ? `${vardiyaSon} ${p.gorev || rg}` : '',
                    geldi: !!login && planli && !calismiyor && !sebepGrup });
   }
   // DÜZENLEME sayfasındaki "Açıklama" sütunu: büyük harf değer + renk türü (izin / sm / off / bilgi).
@@ -4971,10 +4971,14 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris){
   const ozet = new Map();
   for (const k of kisiler){
     if (!k.planli || !k.satirAd) continue;
-    if (!ozet.has(k.satirAd)) ozet.set(k.satirAd, { ad: k.satirAd, planlanan: 0, gerceklesen: 0 });
+    if (!ozet.has(k.satirAd)) ozet.set(k.satirAd, { ad: k.satirAd, gorev: k.gorev, vardiya: k.vardiya, planlanan: 0, gerceklesen: 0 });
     const o = ozet.get(k.satirAd); o.planlanan++; if (k.geldi) o.gerceklesen++;
   }
-  const satirlar = [...ozet.values()].sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
+  // Sıra: önce görev (GÖREVLER sekmesindeki satır sırası), sonra vardiya başlangıç saati (03.12.2026).
+  const gorevSira = g => { const i = ayar.gorevler.findIndex(x => ykAnahtar(x) === ykAnahtar(g)); return i < 0 ? 999 : i; };
+  const satirlar = [...ozet.values()].sort((a, b) => gorevSira(a.gorev) - gorevSira(b.gorev) || a.vardiya.localeCompare(b.vardiya, 'tr') || a.ad.localeCompare(b.ad, 'tr'));
+  // OFF: o gün çalışmayan (HT, OFF…) kişi sayısı; planlanana ve eksiğe girmez, tabloda bilgi olarak gösterilir.
+  const off = kisiler.filter(k => k.durum === 'Çalışmıyor').length;
   satirlar.forEach(s => { s.eksik = s.planlanan - s.gerceklesen; s.oran = s.planlanan ? s.eksik / s.planlanan : 0; });
   const toplam = satirlar.reduce((t, s) => ({ planlanan: t.planlanan + s.planlanan, gerceklesen: t.gerceklesen + s.gerceklesen }), { planlanan: 0, gerceklesen: 0 });
   toplam.eksik = toplam.planlanan - toplam.gerceklesen; toplam.oran = toplam.planlanan ? toplam.eksik / toplam.planlanan : 0;
@@ -5017,7 +5021,7 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris){
   const sebepliGiris = kisiler.filter(k => k.girisSebep);
   if (sebepliGiris.length) uyarilar.push(`İzinli/raporlu göründüğü halde giriş yapan: ${sebepliGiris.map(k => `${k.ad} (${k.girisSebep}, ${k.login.slice(0,5)})`).join(', ')}. Geldi sayıldı; hattan çıktıysa yukarıdaki kutudan "Hattan çıktı" de.`);
   if (listeEksik !== toplam.eksik) uyarilar.unshift(`Kontrol: listelerdeki eksik (${listeEksik}) ile tablodaki eksik (${toplam.eksik}) tutmuyor.`);
-  return { tarih, kisiler, satirlar, toplam, listeler, listeEksik, gec, sebepsiz, uyarilar };
+  return { tarih, kisiler, satirlar, off, toplam, listeler, listeEksik, gec, sebepsiz, uyarilar };
 }
 
 // ---------- Sheets okuma/yazma ----------
@@ -5271,7 +5275,9 @@ function ykSonucCiz(){
   document.getElementById('ykOzetTablo').innerHTML =
     '<tr><th>Vardiya</th><th class="sayi">Planlanan</th><th class="sayi">Gerçekleşen</th><th class="sayi">Eksik</th><th class="sayi">Oran</th></tr>' +
     s.satirlar.map(r => `<tr><td>${ykEsc(ykVardiyaEtiket(r.ad))}</td><td class="sayi">${r.planlanan}</td><td class="sayi">${r.gerceklesen}</td><td class="sayi${r.eksik ? ' eksik' : ''}">${r.eksik}</td><td class="sayi">${ykYuzde(r.oran)}</td></tr>`).join('') +
-    `<tr class="toplam"><td>Toplam Planlanan</td><td class="sayi">${s.toplam.planlanan}</td><td class="sayi">${s.toplam.gerceklesen}</td><td class="sayi">${s.toplam.eksik}</td><td class="sayi">${ykYuzde(s.toplam.oran)}</td></tr>`;
+    `<tr><td>OFF</td><td class="sayi" style="background:${YK_RENK.off};color:#000;">${s.off || 0}</td><td></td><td></td><td></td></tr>` +
+    `<tr class="toplam"><td>Toplam Planlanan</td><td class="sayi">${s.toplam.planlanan}</td><td class="sayi">${s.toplam.gerceklesen}</td><td class="sayi">${s.toplam.eksik}</td><td class="sayi">${ykYuzde(s.toplam.oran)}</td></tr>` +
+    `<tr class="toplam"><td>ALL</td><td class="sayi">${s.kisiler.length}</td><td></td><td></td><td></td></tr>`;
   const bas = ['Yıllık İzin', 'Rapor', 'Diğer', 'Sosyal Medya'];
   const uz = Math.max(...bas.map(b => s.listeler[b].length), 0);
   let h = '<tr>' + bas.map(b => `<th>${b} (${s.listeler[b].length})</th>`).join('') + '</tr>';
@@ -5565,6 +5571,7 @@ function ykRaporHtml(){
   s.satirlar.forEach(r => {
     h += `<tr><td style="${mavi}min-width:160px;">${ykEsc(ykVardiyaEtiket(r.ad))}</td><td style="${sayi}min-width:70px;">${r.planlanan}</td><td style="${sayi}min-width:90px;">${r.gerceklesen}</td><td style="${sayi}min-width:50px;">${r.eksik}</td><td style="${sayi}min-width:60px;">${ykYuzde2(r.oran)}</td></tr>`;
   });
+  h += `<tr><td style="${mavi}">OFF</td><td style="${sayi}background:${YK_RENK.off};">${s.off || 0}</td><td style="${td}"></td><td style="${td}"></td><td style="${td}"></td></tr>`;
   h += `<tr><td style="${mavi}">Toplam Planlanan</td><td style="${mavi}text-align:center;">${s.toplam.planlanan}</td><td style="${mavi}text-align:center;">${s.toplam.gerceklesen}</td><td style="${mavi}text-align:center;">${s.toplam.eksik}</td><td style="${mavi}text-align:center;">${ykYuzde2(s.toplam.oran)}</td></tr>`;
   h += `<tr><td style="${mavi}">ALL</td><td style="${mavi}text-align:center;">${s.kisiler.length}</td><td></td><td></td><td></td></tr></table>`;
   h = h.slice(0, h.lastIndexOf('<br>') + 4) + ykYanaGrafik(h.slice(h.lastIndexOf('<br>') + 4), 'doluluk') + '<br>';
@@ -5596,7 +5603,11 @@ function ykGrafikCanvas(s, parca){
   const dol = parca !== 'dagilim', dg = parca !== 'doluluk';
   // Mail parçaları dar çizilir (küçültülünce yazı okunmaz hale gelmesin).
   const dar = parca !== 'hepsi';
-  const W = dar ? 560 : 760, olcek = 2, etiketG = dar ? 150 : 200, yaziG = dar ? 150 : 190, barG = W - etiketG - yaziG - 20, satH = dar ? 24 : 26;
+  // Etiket sütunu en uzun vardiya adına göre genişler (görev adları uzun olabilir), çubuk genişliği aynı kalır.
+  const olc = document.createElement('canvas').getContext('2d'); olc.font = '12px Arial';
+  const enUzun = Math.max(0, ...s.satirlar.map(r => olc.measureText(ykVardiyaEtiket(r.ad)).width));
+  const etiketG = Math.max(dar ? 150 : 200, Math.ceil(enUzun) + 20), yaziG = dar ? 150 : 190, barG = dar ? 240 : 350;
+  const W = etiketG + barG + yaziG + 20, olcek = 2, satH = dar ? 24 : 26;
   const vSatir = s.satirlar.concat([{ ad:'Toplam', planlanan:s.toplam.planlanan, gerceklesen:s.toplam.gerceklesen, eksik:s.toplam.eksik, oran:s.toplam.oran, toplam:true }]);
   // Eksiklerin dağılımı: Rapor / Yıllık İzin / Diğer; yüzdeler o günün Toplam Planlanan'ına göre.
   const dag = [['Rapor', s.listeler['Rapor'].length, '#E07B39'], ['Yıllık İzin', s.listeler['Yıllık İzin'].length, '#3B7DD8'],
@@ -5645,7 +5656,7 @@ function ykGrafikCanvas(s, parca){
 }
 function ykGrafikCiz(){
   const el = document.getElementById('ykGrafik'); if (!el) return;
-  try { const g = ykGrafikCanvas(ykSonuc); el.innerHTML = ''; const img = new Image(); img.src = g.canvas.toDataURL('image/png'); img.style.cssText = 'width:100%;max-width:760px;border:1px solid var(--line);border-radius:8px;'; el.appendChild(img); }
+  try { const g = ykGrafikCanvas(ykSonuc); el.innerHTML = ''; const img = new Image(); img.src = g.canvas.toDataURL('image/png'); img.style.cssText = `width:100%;max-width:${g.en}px;border:1px solid var(--line);border-radius:8px;`; el.appendChild(img); }
   catch(err){ el.textContent = 'Grafik çizilemedi: ' + err.message; }
 }
 
@@ -5697,6 +5708,10 @@ document.getElementById('ykExcelBtn').addEventListener('click', async () => {
     hucre('E' + r, x.oran, Object.assign({}, sayi, { numFmt:'0.00%' }));
     r++;
   });
+  hucre('A' + r, 'OFF', { fill:MAVI, font:{ bold:true }, align:{ horizontal:'left' } });
+  hucre('B' + r, s.off || 0, Object.assign({}, sayi, { fill:YESIL }));
+  hucre('C' + r, null, {}); hucre('D' + r, null, {}); hucre('E' + r, null, {});
+  r++;
   const top = { fill:MAVI, font:{ bold:true }, align:{ horizontal:'center' } };
   hucre('A' + r, 'Toplam Planlanan', { fill:MAVI, font:{ bold:true }, align:{ horizontal:'left' } });
   hucre('B' + r, s.toplam.planlanan, top); hucre('C' + r, s.toplam.gerceklesen, top); hucre('D' + r, s.toplam.eksik, top);

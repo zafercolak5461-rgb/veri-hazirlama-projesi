@@ -649,13 +649,15 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
               <h2 id="gvBaslik" style="margin:0;">Günlük Operasyon Verileri</h2>
               <div class="row">
                 <button class="btn" id="gvKopyalaBtn" title="Ekranda görünen tabloyu (sekme + takım lideri) kopyalar">📋 Maile Kopyala</button>
-                <button class="btn" id="gvExcelBtn" title="Ekranda görünen tabloyu Excel'e aktarır">⬇ Excel'e Aktar</button>
+                <button class="btn" id="gvExcelBtn" title="Ekranda görünen tabloyu Excel'e aktarır; birden çok gün seçiliyse her gün bir sayfa + VERİ">⬇ Excel'e Aktar</button>
                 <button class="btn ok" id="gvExcelTumBtn" title="Herkes, Ana sütunlarıyla (11.11 düzeni)">⬇ Ana Excel (Tümü)</button>
-                <button class="btn" id="gvAylikBtn" title="Seçilen tarih aralığındaki her gün; takımın bütün personeli (Personel, SM, Uzman; gelmeyenler dahil), Ana Tablo sütunlarıyla: aylık dosyaya günün sayfası eklenir, VERİ sayfasının sonuna yazılır. O ayın dosyası klasörde yoksa oluşturulur.">📁 Dosyama Ekle</button>
-                <button class="btn" id="gvAylikTumBtn" style="display:none;" title="Her takım liderinin bütün personeli kendi aylık dosyasına, Ana Tablo sütunlarıyla (Süper Yetkili)">📁 Tüm Takımlara Ekle</button>
+                <button class="btn" id="gvTakimDosyaBtn" title="Seçili günler; takımın personeli, açık sekme ve seçili görünümle (Sadece çalışanlar / Gelmeyenler dahil): seçtiğin takım dosyasına her gün bir sayfa eklenir, VERİ sayfasının sonuna yazılır">📁 Takım Dosyama Ekle</button>
+                <button class="btn" id="gvLokDosyaBtn" title="Seçili günler; lokasyonun bütün personeli, açık sekme ve seçili görünümle: seçtiğin lokasyon dosyasına her gün bir sayfa eklenir, VERİ sayfasının sonuna yazılır">📁 Lokasyon Dosyasına Ekle</button>
+                <button class="btn" id="gvAylikTumBtn" style="display:none;" title="Her takım liderinin personeli, o lider için seçtiğin dosyaya (Süper Yetkili)">📁 Tüm Takımlara Ekle</button>
               </div>
             </div>
-            <div class="hint" style="margin:6px 0 0;">Aylık dosyalar klasörü: <b id="gvKlasorAd">seçilmedi</b> · <a href="#" id="gvKlasorDegistir">klasörü değiştir</a> · Bu ayın dosyası: <b id="gvAylikAd">—</b> (dosya Excel'de açıkken kaydedilemez)</div>
+            <div class="hint" style="margin:6px 0 0;">Takım dosyası<span id="gvTakimDosyaTk"></span>: <b id="gvTakimDosyaAd">seçilmedi</b> · <a href="#" data-gvdsec="takim">dosya seç</a> · <a href="#" data-gvdyeni="takim">yeni dosya</a> &nbsp;│&nbsp; Lokasyon dosyası: <b id="gvLokDosyaAd">seçilmedi</b> · <a href="#" data-gvdsec="lokasyon">dosya seç</a> · <a href="#" data-gvdyeni="lokasyon">yeni dosya</a></div>
+            <div class="hint" style="margin:2px 0 0;">Dosyaya yazılacak / Excel'e aktarılacak: <b id="gvYazilacak">—</b> (dosya Excel'de açıkken kaydedilemez)</div>
             <div id="gvKayitDurum" class="status"></div>
             <div id="gvUyari" class="status warn"></div>
             <div class="yk-sekmeler" id="gvSekmeler" style="margin-top:14px;"></div>
@@ -7103,16 +7105,17 @@ function gvGunSecCiz(){
   const dd = document.getElementById('gvGunDD'), el = document.getElementById('gvGunSec'), btn = document.getElementById('gvGunBtn'); if (!dd) return;
   dd.style.display = gvGunler.size > 1 ? '' : 'none';
   if (gvGunler.size < 2){ el.innerHTML = ''; el.hidden = true; return; }
-  const cok = gvListeSekme(), gunler = [...gvGunler.values()];
+  const cok = gvGunler.size > 1, liste = gvListeSekme(), gunler = [...gvGunler.values()];
   const say = s => s.kisiler.filter(k => !k.yok).length, ad = s => `${s.tarih.slice(0, 5)} ${gvGunAdi(s.tarih)}`;
   const tum = gunler.every(s => gvCokSec.has(s.tarih));
-  const secili = cok ? gunler.filter(s => gvCokSec.has(s.tarih)) : [gvSonuc];
-  btn.textContent = secili.length === 1 && secili[0] ? `${ad(secili[0])} (${say(secili[0])})` : (tum ? `Tüm günler (${gunler.length})` : `${secili.length} gün seçili`);
-  btn.title = cok ? 'Günleri seç (birden fazla seçilebilir)' : 'Gün seç';
+  const secili = gunler.filter(s => gvCokSec.has(s.tarih));
+  const ekran = !liste && secili.length > 1 && gvSonuc ? ` · ekranda ${gvSonuc.tarih.slice(0, 5)}` : '';
+  btn.textContent = (secili.length === 1 && secili[0] ? `${ad(secili[0])} (${say(secili[0])})` : (tum ? `Tüm günler (${gunler.length})` : `${secili.length} gün seçili`)) + ekran;
+  btn.title = liste ? 'Günleri seç (birden fazla seçilebilir)' : 'Kutu: güne ekle/çıkar (Excel ve dosyaya seçili günler gider) · Gün adı: yalnız o günü seç ve ekranda göster';
   el.innerHTML = (cok ? `<div class="gv-gun-oge${tum ? ' aktif' : ''}" data-gvgun="__tum"><input type="checkbox" tabindex="-1"${tum ? ' checked' : ''}>Tümünü seç</div><div class="gv-gun-ayrac"></div>` : '') +
     gunler.map(s => {
-      const aktif = cok ? gvCokSec.has(s.tarih) : s === gvSonuc;
-      return `<div class="gv-gun-oge${aktif ? ' aktif' : ''}" data-gvgun="${s.tarih}" title="${say(s)} kişi çalıştı">${cok ? `<input type="checkbox" tabindex="-1"${aktif ? ' checked' : ''}>` : ''}${ad(s)} <span class="soluk">(${say(s)})</span></div>`;
+      const aktif = gvCokSec.has(s.tarih), goster = !liste && s === gvSonuc && secili.length > 1 ? ' <span class="soluk">◀ ekranda</span>' : '';
+      return `<div class="gv-gun-oge${aktif ? ' aktif' : ''}" data-gvgun="${s.tarih}" title="${say(s)} kişi çalıştı">${cok ? `<input type="checkbox" tabindex="-1"${aktif ? ' checked' : ''}${liste ? '' : ' style="pointer-events:auto;"'}>` : ''}${ad(s)} <span class="soluk">(${say(s)})</span>${goster}</div>`;
     }).join('');
 }
 document.getElementById('gvGunBtn').addEventListener('click', () => { const el = document.getElementById('gvGunSec'); el.hidden = !el.hidden; });
@@ -7124,11 +7127,14 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') document.get
 document.getElementById('gvGunSec').addEventListener('click', e => {
   const b = e.target.closest('[data-gvgun]'); if (!b) return;
   const t = b.dataset.gvgun;
-  if (!gvListeSekme()){ document.getElementById('gvGunSec').hidden = true; return gvGunSec(t); }
+  const liste = gvListeSekme(), kutu = e.target.tagName === 'INPUT';
+  if (!liste && !kutu && t !== '__tum'){ document.getElementById('gvGunSec').hidden = true; return gvGunSec(t); }
   if (t === '__tum') gvCokSec = [...gvGunler.keys()].every(x => gvCokSec.has(x)) ? new Set([gvSonuc.tarih]) : new Set(gvGunler.keys());
   else if (gvCokSec.has(t)){ if (gvCokSec.size > 1) gvCokSec.delete(t); }
-  else gvCokSec.add(t);
-  gvSonucCiz();
+  else { gvCokSec.add(t); if (!liste) gvSonuc = gvGunler.get(t); }
+  // tablo sekmesinde ekrandaki gün seçimden çıkarıldıysa ekrana seçili son gün gelir
+  if (!liste && gvSonuc && !gvCokSec.has(gvSonuc.tarih)){ const l = gvListeGunleri(); gvSonuc = l[l.length - 1]; }
+  gvSonucCiz(); if (!liste) gvSebepKutuCiz();
 });
 
 // ---------- Gelmeyenlerin sebebi ----------
@@ -7685,7 +7691,9 @@ function gvTabloCiz(){
 }
 document.getElementById('gvSekmeler').addEventListener('click', e => {
   const b = e.target.closest('[data-gvgrup]'); if (!b) return;
-  gvAktifGrup = b.dataset.gvgrup; gvSonucCiz();
+  gvAktifGrup = b.dataset.gvgrup;
+  if (!GV_LISTE().includes(gvAktifGrup) && gvSonuc && gvCokSec.size && !gvCokSec.has(gvSonuc.tarih)){ const l = gvListeGunleri(); gvSonuc = l[l.length - 1]; }
+  gvSonucCiz();
 });
 document.getElementById('gvTakim').addEventListener('change', () => { if (gvSonuc) gvSonucCiz(); });   // sekme sayıları da takım liderine göre
 
@@ -7838,13 +7846,30 @@ async function gvExcel(gorunum, dosyaAdi){
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
+// Çok günlü Excel: aylık dosya düzeni (her gün bir sayfa, VERİ'de hepsi alt alta); ekrandaki sekme, görünüm ve takım lideriyle
+async function gvExcelCokGun(gorunum, gunler, dosyaAdi){
+  const sut = gvGorSut(gorunum), wb = new ExcelJS.Workbook(), eski = gvSonuc;
+  wb.creator = wb.lastModifiedBy = ykKaydeden() || 'Veri Hazırlama';
+  let n = 0;
+  try { gunler.forEach(g => { gvSonuc = g; const k = gvKisiler(gorunum); if (k.length){ gvAylikIsle(wb, g.tarih, sut, k, gorunum); n++; } }); }
+  finally { gvSonuc = eski; }
+  if (!n) return 0;
+  gvVeriSonaAl(wb);
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = dosyaAdi; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return n;
+}
+
 // ---------- Aylık takım dosyasına ekleme (makronun yerine) ----------
 // Takımın Ana Tablo görünümü (gelmeyenler dahil): o günün sayfası (adı tarih) eklenir, VERİ sayfasının sonuna da aynı blok yazılır.
 // Aynı gün yeniden eklenirse eski sayfa ve VERİ'deki eski blok silinip yenisi yazılır. Dosya Chrome'un dosya erişimiyle yerinde kaydedilir.
 const GV_VERI_SAYFA = 'VERİ';
 // İşlem (dosyadan bağımsız, test edilebilir): ExcelJS Workbook'u günceller
 function gvAylikIsle(wb, tarih, sut, kisiler, gorunum){
-  gvUzunAciklama = true;
+  gvUzunAciklama = gorunum === GV_ANA;   // saatlik izin mola ayrıntısı yalnız Ana Tablo'da
   try { return gvAylikIsleIc(wb, tarih, sut, kisiler, gorunum); } finally { gvUzunAciklama = false; }
 }
 function gvAylikIsleIc(wb, tarih, sut, kisiler, gorunum){
@@ -7876,26 +7901,25 @@ function gvAylikIsleIc(wb, tarih, sut, kisiler, gorunum){
   return { yenilendi: !!eski || silinen > 0 };
 }
 function gvHucreDuz(v){ return v && typeof v === 'object' && !(v instanceof Date) ? (v.result != null ? v.result : (v.text != null ? v.text : '')) : v; }
-// Dosya tutamacı: IndexedDB'de saklanır (bir sonraki seferde yeniden seçmek gerekmez; Chrome izin sorar)
+// ---------- Dosyaya ekleme (03.12.2026): hedef dosyaları kullanıcı seçer ----------
+// Takım dosyası, lokasyon dosyası ve her takım liderinin dosyası ayrı seçilir; seçimler yalnız bu bilgisayarın
+// tarayıcısında hatırlanır (IndexedDB "gv-dosya": 'takim', 'lokasyon', 'tl:<TAKIM LİDERİ>').
+// Yazılan içerik ekrandaki seçimlerdir: açık sekme (Ana / grup), görünüm (Sadece çalışanlar / Gelmeyenler dahil), seçili günler.
 function gvIdb(){ return new Promise((ok, red) => { const r = indexedDB.open('gv-dosya', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => ok(r.result); r.onerror = () => red(r.error); }); }
-// Aylık dosyalar bir klasörde durur; klasör yalnız bu bilgisayarın tarayıcısında hatırlanır (IndexedDB "klasor").
-// Dosya adı AYARLAR'dan: {AY} {YIL} {TAKIM} (takım lideri ya da "Tümü"). O ayın dosyası yoksa boş oluşturulur.
-async function gvKlasorOku(){ try { const db = await gvIdb(); return await new Promise(ok => { const q = db.transaction('h').objectStore('h').get('klasor'); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }); } catch(e){ return null; } }
-async function gvKlasorYaz(h){ try { const db = await gvIdb(); await new Promise(ok => { const t = db.transaction('h', 'readwrite'); t.objectStore('h').put(h, 'klasor'); t.oncomplete = ok; t.onerror = ok; }); } catch(e){} }
-async function gvKlasorSec(){
-  if (!window.showDirectoryPicker) throw new Error('Bu tarayıcı klasöre doğrudan yazmayı desteklemiyor; Chrome ya da Edge kullan.');
-  const h = await window.showDirectoryPicker({ id:'gv-aylik', mode:'readwrite' });
-  await gvKlasorYaz(h); return h;
+async function gvHedefOku(anahtar){ try { const db = await gvIdb(); return await new Promise(ok => { const q = db.transaction('h').objectStore('h').get(anahtar); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }); } catch(e){ return null; } }
+async function gvHedefYaz(anahtar, h){ try { const db = await gvIdb(); await new Promise(ok => { const t = db.transaction('h', 'readwrite'), st = t.objectStore('h'); h ? st.put(h, anahtar) : st.delete(anahtar); t.oncomplete = ok; t.onerror = ok; }); } catch(e){} }
+const gvTlAnahtar = tk => 'tl:' + ykAnahtar(tk);
+const GV_XLSX_TIP = [{ description:'Excel dosyası (.xlsx)', accept:{ 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx'] } }];
+// Var olan dosyayı seçtirir ya da yeni dosya oluşturtur; seçim hatırlanır
+async function gvHedefSec(anahtar, yeni, oneriAd){
+  if (!window.showOpenFilePicker) throw new Error('Bu tarayıcı dosyaya doğrudan yazmayı desteklemiyor; Chrome ya da Edge kullan.');
+  const h = yeni ? await window.showSaveFilePicker({ id:'gv-aylik', suggestedName: oneriAd, types: GV_XLSX_TIP })
+                 : (await window.showOpenFilePicker({ id:'gv-aylik', types: GV_XLSX_TIP, multiple:false }))[0];
+  await gvHedefYaz(anahtar, h); return h;
 }
-// Klasör (izinli) — yoksa sorup seçtirir
-async function gvKlasorAl(sor){
-  let h = sor ? null : await gvKlasorOku();
-  if (!h){
-    if (!sor && !confirm('Aylık dosyaların duracağı klasör bu bilgisayarda henüz seçilmedi. Şimdi seçilsin mi?\n(Her ayın dosyası bu klasörde kendiliğinden oluşturulur.)')) return null;
-    h = await gvKlasorSec();
-  }
-  if ((await h.queryPermission({ mode:'readwrite' })) !== 'granted' && (await h.requestPermission({ mode:'readwrite' })) !== 'granted') throw new Error('Klasöre yazma izni verilmedi.');
-  return h;
+async function gvIzin(h){
+  if ((await h.queryPermission({ mode:'readwrite' })) === 'granted') return true;
+  return (await h.requestPermission({ mode:'readwrite' })) === 'granted';
 }
 function gvDosyaAdi(tarih, tk){
   const m = String(tarih).match(/^\d{2}\.(\d{2})\.(\d{4})$/), ay = m ? YK_AYLAR[+m[1] - 1] : '';
@@ -7905,99 +7929,187 @@ function gvDosyaAdi(tarih, tk){
   if (!/\.xlsx$/i.test(ad)) ad += '.xlsx';
   return temiz(ad);
 }
-// Dosyama Ekle'nin yazacağı takım: Süper Yetkili filtredeki seçim ('' = Tümü); diğerleri yalnız kendi takımı (Yetkilendirme İsim = Takım Lideri)
+// Tablo sekmesi (Ana ya da grup) açık mı — liste sekmeleri (Geç Girenler vb.) dosyaya yazılmaz
+const gvTabloSekmesi = () => !GV_LISTE().includes(gvAktifGrup);
+// Takım dosyasının takımı: Süper Yetkili filtredeki takım lideri; diğerleri yalnız kendi takımı (Yetkilendirme İsim = Takım Lideri)
 function gvHedefTakim(){
-  if (userPerms.superYetkili) return { takim: document.getElementById('gvTakim').value };
+  if (userPerms.superYetkili){
+    const tk = document.getElementById('gvTakim').value;
+    return tk ? { takim: tk } : { hata: 'Takım dosyası için önce takım lideri seç (Lokasyon dosyası için "Lokasyon Dosyasına Ekle").' };
+  }
   const isim = ykAnahtar(userPerms.isim || '');
   const tk = isim && gvSonuc && gvTumTakimlar().concat(gvSonuc.kisiler.map(k => k.takim)).find(t => ykAnahtar(t) === isim);
-  return tk ? { takim: tk } : { hata: `Dosyama Ekle yalnız takım liderleri içindir; "${userPerms.isim || currentUserEmail}" personel listesinde takım lideri olarak geçmiyor (Yetkilendirme'deki İsim, PERSONEL'deki Takım Lideri yazılışıyla aynı olmalı).` };
+  return tk ? { takim: tk } : { hata: `Takım dosyası yalnız takım liderleri içindir; "${userPerms.isim || currentUserEmail}" personel listesinde takım lideri olarak geçmiyor (Yetkilendirme'deki İsim, PERSONEL'deki Takım Lideri yazılışıyla aynı olmalı).` };
+}
+// Ekrandaki seçimlerin özeti (dosyaya / Excel'e ne gideceği)
+function gvSecimOzet(){
+  if (!gvSonuc) return '—';
+  if (!gvTabloSekmesi()) return `${GV_LISTE_AD()[gvAktifGrup]} — bu sekmede dosyaya ekleme yok (Excel'e Aktar ekrandaki listeyi verir)`;
+  const gun = gvListeGunleri(), sek = gvAktifGrup === GV_ANA ? `Ana Tablo (${gvGruplar.map(gvGrupAd).join(' + ')})` : gvGrupAd(gvAktifGrup);
+  const gunMetin = gun.length === 1 ? gun[0].tarih : `${gun.length} gün (${gun[0].tarih.slice(0, 5)}–${gun[gun.length - 1].tarih.slice(0, 5)})`;
+  return `${sek} · ${gvMod() === 'tumu' ? 'Gelmeyenler dahil' : 'Sadece çalışanlar'} · ${gunMetin}`;
 }
 async function gvAylikEtiket(){
-  const el = document.getElementById('gvAylikAd'); if (!el) return;
+  const el = document.getElementById('gvYazilacak'); if (!el) return;
   document.getElementById('gvAylikTumBtn').style.display = userPerms.superYetkili ? '' : 'none';
-  const k = await gvKlasorOku(); document.getElementById('gvKlasorAd').textContent = k ? k.name : 'seçilmedi';
-  const hd = gvHedefTakim();
-  el.textContent = hd.hata || !gvSonuc ? '—' : [...new Set([...gvGunler.values()].concat(gvGunler.size ? [] : [gvSonuc]).map(g => gvDosyaAdi(g.tarih, hd.takim)))].join(', ');
+  const tablo = gvTabloSekmesi();
+  ['gvTakimDosyaBtn', 'gvLokDosyaBtn', 'gvAylikTumBtn'].forEach(id => { document.getElementById(id).disabled = !tablo; });
+  el.textContent = gvSecimOzet();
+  const [t, l] = await Promise.all([gvHedefOku('takim'), gvHedefOku('lokasyon')]);
+  document.getElementById('gvTakimDosyaAd').textContent = t ? t.name : 'seçilmedi';
+  document.getElementById('gvLokDosyaAd').textContent = l ? l.name : 'seçilmedi';
+  const hd = gvSonuc ? gvHedefTakim() : {};
+  document.getElementById('gvTakimDosyaTk').textContent = hd.takim ? ` (${hd.takim})` : '';
 }
-// Tek takımı klasördeki aylık dosyasına yazar; sonuç metni döner
-// Bir takımın aralıktaki günlerini aylık dosyalarına yazar (her ayın dosyası bir kez açılıp kaydedilir); satır metinleri döner
-async function gvTakimaYaz(dir, tk, sut, gunler){
-  const dosyalar = new Map();   // dosya adı → [sonuc]
-  gunler.forEach(g => { const ad = gvDosyaAdi(g.tarih, tk); if (!dosyalar.has(ad)) dosyalar.set(ad, []); dosyalar.get(ad).push(g); });
-  const eski = gvSonuc, out = [];
+// Seçili günleri bir dosyaya yazar (dosya bir kez açılıp kaydedilir); sonuç satırı döner
+async function gvDosyayaYaz(h, etiket, gorunum, tk, gunler){
+  const eski = gvSonuc, ad = h.name;
   try {
-    for (const [ad, gl] of dosyalar){
-      try {
-        const yazilacak = gl.map(g => { gvSonuc = g; return { g, kisiler: gvKisiler(GV_ANA, tk) }; }).filter(x => x.kisiler.length);
-        if (!yazilacak.length){ out.push(`– ${tk || 'Tümü'}: ${ad} — bu günlerde kişi yok`); continue; }
-        let h, yeni = false, buf;
-        try { h = await dir.getFileHandle(ad); buf = await (await h.getFile()).arrayBuffer(); }
-        catch(e){
-          if (e.name !== 'NotFoundError') throw e;
-          // Yeni ayın dosyası boş oluşturulur: gün sayfaları + VERİ (biçimler panel ayarlarından yazılır)
-          h = await dir.getFileHandle(ad, { create:true }); yeni = true;
-        }
-        const wb = new ExcelJS.Workbook();
-        if (buf && buf.byteLength) await wb.xlsx.load(buf);
-        let eklendi = 0, yenilendi = 0, kisi = 0;
-        yazilacak.forEach(({ g, kisiler }) => { gvSonuc = g; const r = gvAylikIsle(wb, g.tarih, sut, kisiler, GV_ANA); r.yenilendi ? yenilendi++ : eklendi++; kisi += kisiler.length; });
-        const b = await wb.xlsx.writeBuffer();
-        let w;
-        try { w = await h.createWritable(); }
-        catch(e){ throw new Error(`${ad} yazılamadı; Excel'de açıksa kapatıp tekrar dene`); }
-        await w.write(b); await w.close();
-        const gunMetin = yazilacak.length === 1 ? yazilacak[0].g.tarih : `${yazilacak.length} gün`;
-        out.push(`✓ ${tk || 'Tümü'}: ${ad}${yeni ? ' (yeni dosya)' : ''} — ${gunMetin}${eklendi ? `, ${eklendi} eklendi` : ''}${yenilendi ? `, ${yenilendi} yenilendi` : ''} (${kisi} satır)`);
-      } catch(e){ out.push(`✗ ${tk || 'Tümü'}: ${e.message}`); }
-    }
-  } finally { gvSonuc = eski; }
-  return out;
+    const yazilacak = gunler.map(g => { gvSonuc = g; return { g, kisiler: gvKisiler(gorunum, tk) }; }).filter(x => x.kisiler.length);
+    if (!yazilacak.length) return `– ${etiket}: ${ad} — seçili günlerde kişi yok`;
+    if (!(await gvIzin(h))) throw new Error(`${ad} için yazma izni verilmedi`);
+    let buf;
+    try { buf = await (await h.getFile()).arrayBuffer(); }
+    catch(e){ if (e.name === 'NotFoundError') throw new Error(`${ad} bulunamadı (taşınmış ya da silinmiş olabilir); dosyayı yeniden seç`); throw e; }
+    const wb = new ExcelJS.Workbook();
+    if (buf.byteLength){
+      try { await wb.xlsx.load(buf); } catch(e){ throw new Error(`${ad} okunamadı (.xlsx olmalı)`); }
+    } else { wb.creator = wb.lastModifiedBy = ykKaydeden() || 'Veri Hazırlama'; }
+    const sut = gvGorSut(gorunum);
+    let eklendi = 0, yenilendi = 0, kisi = 0;
+    yazilacak.forEach(({ g, kisiler }) => { gvSonuc = g; const r = gvAylikIsle(wb, g.tarih, sut, kisiler, gorunum); r.yenilendi ? yenilendi++ : eklendi++; kisi += kisiler.length; });
+    gvVeriSonaAl(wb);
+    const b = await wb.xlsx.writeBuffer();
+    let w;
+    try { w = await h.createWritable(); }
+    catch(e){ throw new Error(`${ad} yazılamadı; Excel'de açıksa kapatıp tekrar dene`); }
+    await w.write(b); await w.close();
+    const gunMetin = yazilacak.length === 1 ? yazilacak[0].g.tarih : `${yazilacak.length} gün`;
+    return `✓ ${etiket}: ${ad} — ${gunMetin}${eklendi ? `, ${eklendi} eklendi` : ''}${yenilendi ? `, ${yenilendi} yenilendi` : ''} (${kisi} satır)`;
+  } catch(e){ return `✗ ${etiket}: ${e.message}`; }
+  finally { gvSonuc = eski; }
 }
-// Aralıktaki her günde görünen takım liderleri
-function gvTumTakimlar(){ return [...new Set([...gvGunler.values()].flatMap(g => g.kisiler.map(k => k.takim)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr')); }
-async function gvAylikDosyayaEkle(tumu){
+// VERİ sayfası her zaman en sonda dursun (yeni dosyada gün sayfaları arasına girmesin)
+function gvVeriSonaAl(wb){
+  const ws = wb.worksheets, v = ws.find(w => ykAnahtar(w.name) === ykAnahtar(GV_VERI_SAYFA)); if (!v) return;
+  let n = 0; ws.filter(w => w !== v).forEach(w => { w.orderNo = n++; }); v.orderNo = n;
+}
+// Seçili günlerde görünen takım liderleri
+function gvTumTakimlar(gunler){ return [...new Set((gunler || [...gvGunler.values()]).flatMap(g => g.kisiler.map(k => k.takim)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr')); }
+// Yazmadan önce: aylar karışıyor mu, sebebi belli olmayan gelmeyen var mı
+function gvYazOnay(gunler, takimlar){
+  const aylar = [...new Set(gunler.map(g => g.tarih.slice(3)))];
+  if (aylar.length > 1 && !confirm(`Seçili günler ${aylar.length} aya yayılıyor (${aylar.join(', ')}). Hepsi aynı dosyaya yazılacak. Devam edilsin mi?`)) return false;
+  if (gvMod() !== 'tumu') return true;
+  const bos = [], eski = gvSonuc;
+  try { gunler.forEach(g => { gvSonuc = g; takimlar.forEach(tk => gvKisiler(gvAktifGrup, tk).filter(k => k.yok && !k.sebep).forEach(k => bos.push(gunler.length > 1 ? `${k.ad} (${g.tarih.slice(0, 5)})` : k.ad))); }); }
+  finally { gvSonuc = eski; }
+  return !bos.length || confirm(`${bos.length} gelmeyenin sebebi belli değil (${bos.slice(0, 30).join(', ')}${bos.length > 30 ? ', …' : ''}). Açıklama boş yazılacak. Yine de eklensin mi?\n(Önce ilgili günü seçip "Gelmeyenler dahil" görünümündeki kutudan sebep seçebilirsin.)`);
+}
+async function gvDosyayaEkle(tur){
   if (!gvSonuc) return;
-  let hedefler;
-  if (tumu){
-    if (!userPerms.superYetkili) return;
-    hedefler = gvTumTakimlar();
-  } else {
+  if (!gvTabloSekmesi()){ ykDurum('gvKayitDurum', '✗ Dosyaya ekleme Ana Tablo ya da grup sekmelerinden yapılır.', 'err'); return; }
+  let tk = '', etiket = 'Lokasyon';
+  if (tur === 'takim'){
     const hd = gvHedefTakim();
     if (hd.hata){ ykDurum('gvKayitDurum', '✗ ' + hd.hata, 'err'); return; }
-    hedefler = [hd.takim];
+    tk = etiket = hd.takim;
   }
-  const gunler = [...gvGunler.values()].sort((a, b) => ykSira(a.tarih) - ykSira(b.tarih));
-  if (!gunler.length) gunler.push(gvSonuc);
-  const mod = document.getElementById('gvMod'), eskiMod = mod.value, eskiSonuc = gvSonuc;
+  const gunler = gvListeGunleri();
   try {
-    const dir = await gvKlasorAl(false); if (!dir) return;
-    mod.value = 'tumu';                                 // gelmeyenler her zaman dahil (takip için)
-    // Aylık dosyaya her zaman Ana Tablo yazılır: takımın bütün personeli (Personel, SM, Uzman), Ana sütunlarıyla
-    const sut = gvGorSut(GV_ANA);
-    const bos = [];
-    gunler.forEach(g => { gvSonuc = g; hedefler.forEach(tk => gvKisiler(GV_ANA, tk).filter(k => k.yok && !k.sebep).forEach(k => bos.push(gunler.length > 1 ? `${k.ad} (${g.tarih.slice(0, 5)})` : k.ad))); });
-    gvSonuc = eskiSonuc;
-    if (bos.length && !confirm(`${bos.length} gelmeyenin sebebi belli değil (${bos.slice(0, 30).join(', ')}${bos.length > 30 ? ', …' : ''}). Açıklama boş yazılacak. Yine de eklensin mi?\n(Önce ilgili günü seçip "Gelmeyenler dahil" görünümündeki kutudan sebep seçebilirsin.)`)) return;
-    const sonuc = [];
-    for (const tk of hedefler){
-      ykDurum('gvKayitDurum', `${tk || 'Tümü'} yazılıyor…`);
-      sonuc.push(...await gvTakimaYaz(dir, tk, sut, gunler));
+    let h = await gvHedefOku(tur);
+    if (!h){
+      if (!confirm(`${tur === 'takim' ? 'Takım' : 'Lokasyon'} dosyası bu bilgisayarda henüz seçilmedi. Şimdi seçilsin mi?\n(Var olan dosyanı seçebilirsin; yeni dosya için "yeni dosya" bağlantısını kullan.)`)) return;
+      h = await gvHedefSec(tur, false);
     }
-    const hata = sonuc.some(x => x.startsWith('✗'));
-    ykDurum('gvKayitDurum', sonuc.join('\n'), hata ? 'err' : 'ok');
-    document.getElementById('gvKayitDurum').style.whiteSpace = 'pre-line';
+    if (!gvYazOnay(gunler, [tk])) return;
+    ykDurum('gvKayitDurum', `${h.name} yazılıyor…`);
+    const s = await gvDosyayaYaz(h, etiket, gvAktifGrup, tk, gunler);
+    ykDurum('gvKayitDurum', s, s.startsWith('✗') ? 'err' : (s.startsWith('–') ? 'warn' : 'ok'));
   } catch(err){
     if (err && err.name === 'AbortError') return;
     ykDurum('gvKayitDurum', '✗ ' + err.message, 'err');
-  } finally { gvSonuc = eskiSonuc; mod.value = eskiMod; gvAylikEtiket(); }
+  } finally { gvAylikEtiket(); }
 }
-document.getElementById('gvAylikBtn').addEventListener('click', () => gvAylikDosyayaEkle(false));
-document.getElementById('gvAylikTumBtn').addEventListener('click', () => gvAylikDosyayaEkle(true));
-document.getElementById('gvKlasorDegistir').addEventListener('click', async e => {
+document.getElementById('gvTakimDosyaBtn').addEventListener('click', () => gvDosyayaEkle('takim'));
+document.getElementById('gvLokDosyaBtn').addEventListener('click', () => gvDosyayaEkle('lokasyon'));
+document.getElementById('gvSonuc').addEventListener('click', async e => {
+  const a = e.target.closest('[data-gvdsec],[data-gvdyeni]'); if (!a) return;
   e.preventDefault();
-  try { await gvKlasorSec(); gvAylikEtiket(); ykDurum('gvKayitDurum', '✓ Klasör seçildi.', 'ok'); }
-  catch(err){ if (err.name !== 'AbortError') ykDurum('gvKayitDurum', '✗ ' + err.message, 'err'); }
+  const tur = a.dataset.gvdsec || a.dataset.gvdyeni, yeni = !!a.dataset.gvdyeni;
+  let tk = '';
+  if (tur === 'takim'){ const hd = gvSonuc ? gvHedefTakim() : {}; tk = hd.takim || ''; }
+  try {
+    const h = await gvHedefSec(tur, yeni, gvDosyaAdi(gvSonuc ? gvSonuc.tarih : '', tur === 'takim' ? tk : ''));
+    ykDurum('gvKayitDurum', `✓ ${tur === 'takim' ? 'Takım' : 'Lokasyon'} dosyası: ${h.name}`, 'ok');
+  } catch(err){ if (err.name !== 'AbortError') ykDurum('gvKayitDurum', '✗ ' + err.message, 'err'); }
+  gvAylikEtiket();
 });
+
+// Tüm Takımlara Ekle (Süper Yetkili): her takım liderinin satırında o lider için hazırlanan dosya seçilir
+async function gvTlDlgCiz(){
+  const d = document.getElementById('gvTlDlg'); if (!d) return;
+  const gunler = gvListeGunleri(), takimlar = gvTumTakimlar(gunler);
+  const dosya = await Promise.all(takimlar.map(tk => gvHedefOku(gvTlAnahtar(tk))));
+  d.querySelector('#gvTlOzet').textContent = gvSecimOzet();
+  d.querySelector('#gvTlListe').innerHTML = takimlar.length ? takimlar.map((tk, i) => `
+    <div class="ex-dlg-satir${dosya[i] ? '' : ' bos'}" style="grid-template-columns:200px 1fr auto;">
+      <label>${ykEsc(tk)}</label>
+      <span class="ex-dlg-sonuc" title="${ykEsc(dosya[i] ? dosya[i].name : '')}">${dosya[i] ? '📄 ' + ykEsc(dosya[i].name) : 'Dosya seçilmedi — atlanır'}</span>
+      <span class="ex-dlg-kutu">
+        <button class="btn" data-gvtlsec="${ykEsc(tk)}">Dosya Seç</button>
+        <button class="btn" data-gvtlyeni="${ykEsc(tk)}">Yeni Dosya</button>
+        ${dosya[i] ? `<button class="btn" data-gvtlkaldir="${ykEsc(tk)}" title="Seçimi kaldır (dosya silinmez)">✕</button>` : ''}
+      </span>
+    </div>`).join('') : '<div class="hint">Seçili günlerde takım lideri yok.</div>';
+}
+async function gvTlDlgAc(){
+  if (!userPerms.superYetkili || !gvSonuc) return;
+  if (!gvTabloSekmesi()){ ykDurum('gvKayitDurum', '✗ Dosyaya ekleme Ana Tablo ya da grup sekmelerinden yapılır.', 'err'); return; }
+  let d = document.getElementById('gvTlDlg');
+  if (!d){
+    d = document.createElement('div'); d.id = 'gvTlDlg'; d.className = 'ex-dlg-arka';
+    d.innerHTML = `<div class="ex-dlg">
+      <div class="ex-dlg-bas"><b>Tüm Takımlara Ekle — takım liderlerinin dosyaları</b><button class="btn" data-gvtlkapat>Kapat</button></div>
+      <div class="hint" style="margin:0 0 10px; font-size:13px;">Yazılacak: <b id="gvTlOzet"></b>. Her lider için hazırladığın dosyayı bir kez seç; seçim bu bilgisayarda hatırlanır. Dosyası seçilmeyen lider atlanır.</div>
+      <div id="gvTlListe"></div>
+      <div class="row" style="margin-top:10px; justify-content:flex-end;"><button class="btn ok" data-gvtlyaz>📁 Dosyalarına Ekle</button></div>
+      <div id="gvTlDurum" class="status" style="white-space:pre-line;"></div>
+    </div>`;
+    document.body.appendChild(d);
+    d.addEventListener('click', async e => {
+      if (e.target === d || e.target.closest('[data-gvtlkapat]')){ d.style.display = 'none'; return; }
+      const b = e.target.closest('button'); if (!b) return;
+      const tk = b.dataset.gvtlsec || b.dataset.gvtlyeni || b.dataset.gvtlkaldir;
+      try {
+        if (b.dataset.gvtlkaldir){ await gvHedefYaz(gvTlAnahtar(tk), null); return gvTlDlgCiz(); }
+        if (tk){ await gvHedefSec(gvTlAnahtar(tk), !!b.dataset.gvtlyeni, gvDosyaAdi(gvSonuc.tarih, tk)); return gvTlDlgCiz(); }
+        if (b.dataset.gvtlyaz !== undefined) return gvTumTakimlaraYaz();
+      } catch(err){ if (err.name !== 'AbortError') ykDurum('gvTlDurum', '✗ ' + err.message, 'err'); }
+    });
+  }
+  ykDurum('gvTlDurum', '');
+  await gvTlDlgCiz();
+  d.style.display = 'flex';
+}
+async function gvTumTakimlaraYaz(){
+  const gunler = gvListeGunleri(), takimlar = gvTumTakimlar(gunler);
+  const hedef = (await Promise.all(takimlar.map(async tk => ({ tk, h: await gvHedefOku(gvTlAnahtar(tk)) }))));
+  if (!hedef.some(x => x.h)){ ykDurum('gvTlDurum', '✗ Hiçbir takım lideri için dosya seçilmedi.', 'err'); return; }
+  if (!gvYazOnay(gunler, hedef.filter(x => x.h).map(x => x.tk))) return;
+  const sonuc = [];
+  for (const { tk, h } of hedef){
+    if (!h){ sonuc.push(`– ${tk}: dosya seçilmedi, atlandı`); continue; }
+    ykDurum('gvTlDurum', `${tk} yazılıyor…`);
+    sonuc.push(await gvDosyayaYaz(h, tk, gvAktifGrup, tk, gunler));
+  }
+  const tip = sonuc.some(x => x.startsWith('✗')) ? 'err' : (sonuc.some(x => x.startsWith('–')) ? 'warn' : 'ok');
+  ykDurum('gvTlDurum', sonuc.join('\n'), tip);
+  ykDurum('gvKayitDurum', sonuc.join('\n'), tip);
+  document.getElementById('gvKayitDurum').style.whiteSpace = 'pre-line';
+}
+document.getElementById('gvAylikTumBtn').addEventListener('click', gvTlDlgAc);
+document.getElementById('gvMod').addEventListener('change', gvAylikEtiket);
 document.getElementById('gvTakim').addEventListener('change', gvAylikEtiket);
 document.getElementById('gvExcelBtn').addEventListener('click', async () => {
   if (!gvSonuc) return;
@@ -8010,6 +8122,14 @@ document.getElementById('gvExcelBtn').addEventListener('click', async () => {
   }
   const tk = document.getElementById('gvTakim').value;
   const ad = gvAktifGrup === GV_ANA ? 'Operasyon Verileri' : (gvGrupAd(gvAktifGrup) + ' Verileri');
+  const gunler = gvListeGunleri();
+  if (gunler.length > 1){
+    try {
+      const n = await gvExcelCokGun(gvAktifGrup, gunler, `${gunler[0].tarih}-${gunler[gunler.length - 1].tarih} ${ad}${tk ? ' - ' + tk : ''}.xlsx`);
+      ykDurum('gvKayitDurum', n ? `✓ ${n} günlük Excel oluşturuldu (her gün bir sayfa + VERİ).` : 'Seçili günlerde bu seçimle kişi yok.', n ? 'ok' : 'warn');
+    } catch(err){ ykDurum('gvKayitDurum', '✗ Excel oluşturulamadı: ' + err.message, 'err'); }
+    return;
+  }
   try { await gvExcel(gvAktifGrup, `${gvSonuc.tarih} ${ad}${tk ? ' - ' + tk : ''}.xlsx`); }
   catch(err){ ykDurum('gvKayitDurum', '✗ Excel oluşturulamadı: ' + err.message, 'err'); }
 });

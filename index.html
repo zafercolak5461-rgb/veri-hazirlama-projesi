@@ -324,6 +324,15 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
         <div class="row" style="margin-bottom:10px;">
           <button class="btn" id="vdSekBtnDuzen" data-vdsek="duzen">✎ Düzenleme</button>
           <button class="btn" id="vdSekBtnKars" data-vdsek="kars">⇄ Karşılaştırma</button>
+          <button class="btn" id="vdSekBtnYukle" data-vdsek="yukle">⬆ Sistemden Yükle</button>
+        </div>
+        <div id="vdSekYukle" style="display:none;">
+          <div class="hint">Sistemden indirdiğin vardiya Excel'ini yükle. Fazla sütunlar atılır (kalacak sütunlar Drive'daki sekmenin başlıklarıdır: Sicil, Personel, Takım, İşe Giriş Tarihi), ay tarih başlıklarından bulunur ve o ayın VARDİYA sekmesi dosyadaki değer ve renklerle baştan yazılır — elle kopyala-yapıştır gibi. Sekme yoksa açılır.</div>
+          <div class="row">
+            <input type="file" id="vyDosya" accept=".xlsx,.xlsm">
+            <button class="btn ok" id="vyBtn" disabled>⬆ Drive'a Yükle</button>
+          </div>
+          <div id="vyDurum" class="status" style="white-space:pre-wrap;"></div>
         </div>
         <div id="vdSekKars" style="display:none;">
           <div class="hint">Elle hazırlanmış puantaj Excel'ini (bizim puantaj çıktısıyla aynı biçim) yükle; seçili ay için paneldeki puantajla karşılaştırılır, hiçbir yere kayıt yapılmaz. Kişiler satır sırasına göre değil Sicil ile eşleşir; sütunlar başlık adıyla (1–31 günler, toplamlar, TCKN, unvan…). Takım Lideri seçimi burada da geçerlidir.</div>
@@ -4380,10 +4389,157 @@ function vdSekmeGoster(ad){
   document.getElementById('vdSekKars').style.display = ad === 'kars' ? '' : 'none';
   document.getElementById('vdSekBtnDuzen').classList.toggle('vd-sek-aktif', ad === 'duzen');
   document.getElementById('vdSekBtnKars').classList.toggle('vd-sek-aktif', ad === 'kars');
+  document.getElementById('vdSekYukle').style.display = ad === 'yukle' ? '' : 'none';
+  document.getElementById('vdSekBtnYukle').classList.toggle('vd-sek-aktif', ad === 'yukle');
 }
 document.getElementById('vdSekBtnDuzen').addEventListener('click', () => vdSekmeGoster('duzen'));
 document.getElementById('vdSekBtnKars').addEventListener('click', () => vdSekmeGoster('kars'));
+document.getElementById('vdSekBtnYukle').addEventListener('click', () => vdSekmeGoster('yukle'));
 vdSekmeGoster('duzen');
+
+// ===== Vardiya Düzenleme › Sistemden Yükle (06.12.2026) =====
+// Sistemden indirilen vardiya Excel'i → fazla sütunlar atılır → ayın VARDİYA sekmesi (ör. ARALIK-2026)
+// baştan yazılır (değer + zemin/yazı rengi), elle kopyala-yapıştır gibi. Kalacak sütunlar koda gömülü
+// değil: hedef sekmenin (yoksa son ay sekmesinin) 1. satırındaki tarih olmayan başlıklar.
+let vyHazir = null;   // { sekme, satirlar: [[{v, bg, fg, font, size}]], kisi, gun, yeniSekme, kaynakSekme }
+const VY_TARIH = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/;
+
+function vyHucre(c){
+  let v = c.value;
+  if (v && typeof v === 'object' && !(v instanceof Date)){
+    if (v.richText) v = v.richText.map(t => t.text).join('');
+    else if (v.formula != null || v.sharedFormula != null) v = v.result;
+    else if (v.text != null) v = v.text;
+    else v = '';
+  }
+  if (v instanceof Date) v = `${ykIki(v.getUTCDate())}.${ykIki(v.getUTCMonth() + 1)}.${v.getUTCFullYear()}`;
+  v = v == null ? '' : (typeof v === 'string' ? v.trim() : v);
+  const argb = x => (x && typeof x.argb === 'string' && x.argb.length >= 6) ? '#' + x.argb.slice(-6).toLowerCase() : '';
+  const f = c.fill;
+  const bg = (f && f.type === 'pattern' && f.pattern === 'solid') ? argb(f.fgColor) : '';
+  const font = c.font || {};
+  return { v, bg, fg: argb(font.color), font: font.name || '', size: font.size || 0 };
+}
+// Excel seri günü (1899-12-30 tabanlı) — Sheets tarih sayısıyla aynı
+function vySeri(gun, ay, yil){ return Math.round((Date.UTC(yil, ay - 1, gun) - Date.UTC(1899, 11, 30)) / 86400000); }
+
+document.getElementById('vyDosya').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  vyHazir = null;
+  document.getElementById('vyBtn').disabled = true;
+  if (!f) { ykDurum('vyDurum', ''); return; }
+  ykDurum('vyDurum', 'Dosya okunuyor…');
+  try {
+    const c = vdKaynakCfg();
+    if (!c) throw new Error('Bu projede VARDİYA kaynağı tanımlı değil.');
+    const pr = projeler.find(p => p.ad === currentProject) || {};
+    const anahtar = pr.anahtarAdi || 'Sicil';
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await f.arrayBuffer());
+    // Başlık satırı: Sicil başlığı + en az 28 tarih (GG.AA.YYYY) başlığı olan ilk satır
+    let ws = null, bs = 0, baslik = [];
+    for (const w of wb.worksheets){
+      for (let r = 1; r <= Math.min(10, w.rowCount); r++){
+        const h = [];
+        w.getRow(r).eachCell({ includeEmpty: true }, (cell, i) => { h[i - 1] = vyHucre(cell); });
+        const metin = Array.from(h, x => x ? String(x.v) : '');
+        if (findKeyCol(metin, anahtar) > -1 && metin.filter(x => VY_TARIH.test(x)).length >= 28){ ws = w; bs = r; baslik = Array.from(h, x => x || { v: '' }); break; }
+      }
+      if (ws) break;
+    }
+    if (!ws) throw new Error(`Dosyada "${anahtar}" başlığı ve gün tarihleri (GG.AA.YYYY) olan bir satır bulunamadı.`);
+    const metin = baslik.map(x => String(x.v));
+    const gunCols = [];
+    metin.forEach((h, i) => { const m = h.match(VY_TARIH); if (m) gunCols.push({ i, gun: +m[1], ay: +m[2], yil: +m[3] }); });
+    const aylar = new Set(gunCols.map(g => `${g.ay}.${g.yil}`));
+    if (aylar.size !== 1) throw new Error('Dosyadaki gün başlıkları tek bir aya ait değil.');
+    const sekme = `${YK_AYLAR[gunCols[0].ay - 1]}-${gunCols[0].yil}`;
+
+    // Kalacak sütunlar: hedef sekme (yoksa son ay sekmesi) başlıklarındaki tarih olmayanlar
+    const sekmeler = await getSheetTabNames(c.sheetId);
+    const yeniSekme = !sekmeler.includes(sekme);
+    const kaynakSekme = yeniSekme ? sekmeler[sekmeler.length - 1] : sekme;
+    if (!kaynakSekme) throw new Error('VARDİYA tablosunda örnek alınacak sekme yok.');
+    const hedefBaslik = ((await getSheetValues(c.sheetId, `'${kaynakSekme}'!1:1`))[0] || [])
+      .map(h => normalizeKey(h)).filter(h => h && !VY_TARIH.test(h));
+    if (!hedefBaslik.length) throw new Error(`"${kaynakSekme}" sekmesinin başlıkları okunamadı.`);
+    const tutCols = hedefBaslik.map(h => {
+      const i = metin.findIndex(x => trUpper(x) === trUpper(h));
+      if (i === -1) throw new Error(`Dosyada "${h}" başlığı yok (Drive "${kaynakSekme}" sekmesinde var).`);
+      return i;
+    });
+    const cols = [...tutCols, ...gunCols.map(g => g.i)];
+    const keyIdx = findKeyCol(metin, anahtar);
+
+    const satirlar = [cols.map(i => baslik[i])];
+    for (let r = bs + 1; r <= ws.rowCount; r++){
+      const h = [];
+      ws.getRow(r).eachCell({ includeEmpty: true }, (cell, i) => { h[i - 1] = vyHucre(cell); });
+      if (!h[keyIdx] || String(h[keyIdx].v) === '') continue;   // boş / Sicil'siz satır atlanır
+      satirlar.push(cols.map(i => h[i] || { v: '' }));
+    }
+    if (satirlar.length < 2) throw new Error('Dosyada personel satırı yok.');
+    vyHazir = { sekme, satirlar, kisi: satirlar.length - 1, gun: gunCols.length, yeniSekme, kaynakSekme, sheetId: c.sheetId };
+    document.getElementById('vyBtn').disabled = false;
+    ykDurum('vyDurum', `"${f.name}" okundu: ${vyHazir.kisi} kişi, ${vyHazir.gun} gün → "${sekme}" sekmesi ` +
+      (yeniSekme ? '(yok — yeni açılacak).' : '(mevcut içerik silinip bu dosyayla yeniden yazılacak).') +
+      `\nKalan sütunlar: ${hedefBaslik.join(', ')} + günler. "Drive'a Yükle"ye bas.`, 'ok');
+  } catch (err){ ykDurum('vyDurum', '✗ ' + err.message, 'err'); }
+});
+
+document.getElementById('vyBtn').addEventListener('click', async () => {
+  const H = vyHazir;
+  if (!H) return;
+  const btn = document.getElementById('vyBtn');
+  btn.disabled = true;
+  ykDurum('vyDurum', `"${H.sekme}" yazılıyor…`);
+  try {
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${H.sheetId}:batchUpdate`;
+    const post = requests => authFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests }) });
+    const satirSay = H.satirlar.length, sutunSay = H.satirlar[0].length;
+    let gid;
+    if (H.yeniSekme){
+      const r = await post([{ addSheet: { properties: { title: H.sekme, gridProperties: { rowCount: Math.max(1000, satirSay + 10), columnCount: sutunSay } } } }]);
+      gid = r.replies[0].addSheet.properties.sheetId;
+    } else {
+      const meta = await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${H.sheetId}?fields=sheets.properties(sheetId,title,gridProperties)`);
+      const sh = (meta.sheets || []).find(s => s.properties.title === H.sekme);
+      if (!sh) throw new Error(`"${H.sekme}" sekmesi bulunamadı — dosyayı yeniden seç.`);
+      gid = sh.properties.sheetId;
+      const g = sh.properties.gridProperties || {};
+      if ((g.rowCount || 0) < satirSay || (g.columnCount || 0) < sutunSay){
+        await post([{ updateSheetProperties: { properties: { sheetId: gid, gridProperties: { rowCount: Math.max(g.rowCount || 0, satirSay + 10), columnCount: Math.max(g.columnCount || 0, sutunSay) } }, fields: 'gridProperties.rowCount,gridProperties.columnCount' } }]);
+      }
+    }
+    const rgb = hex => ({ red: parseInt(hex.slice(1, 3), 16) / 255, green: parseInt(hex.slice(3, 5), 16) / 255, blue: parseInt(hex.slice(5, 7), 16) / 255 });
+    const hucre = x => {
+      const s = typeof x.v === 'string' ? x.v : String(x.v);
+      const m = s.match(VY_TARIH);
+      const fmt = { verticalAlignment: 'BOTTOM', wrapStrategy: 'OVERFLOW_CELL', textFormat: { fontFamily: x.font || 'Calibri', fontSize: x.size || 11 } };
+      if (x.fg) fmt.textFormat.foregroundColor = rgb(x.fg);
+      if (x.bg) fmt.backgroundColor = rgb(x.bg);
+      let val;
+      if (s === '') val = undefined;
+      else if (m){ val = { numberValue: vySeri(+m[1], +m[2], +m[3]) }; fmt.numberFormat = { type: 'DATE', pattern: 'dd.mm.yyyy' }; }
+      else if (typeof x.v === 'number' || /^\d+$/.test(s)) val = { numberValue: Number(s) };
+      else val = { stringValue: s };
+      return val ? { userEnteredValue: val, userEnteredFormat: fmt } : { userEnteredFormat: fmt };
+    };
+    await post([
+      // 1) Sekmenin eski değer ve biçimleri silinir (kopyala-yapıştır öncesi temizlik)
+      { updateCells: { range: { sheetId: gid }, fields: 'userEnteredValue,userEnteredFormat' } },
+      // 2) Dosyadaki değerler ve renkler A1'den yazılır
+      { updateCells: { start: { sheetId: gid, rowIndex: 0, columnIndex: 0 }, rows: H.satirlar.map(r => ({ values: r.map(hucre) })), fields: 'userEnteredValue,userEnteredFormat' } },
+    ]);
+    vyHazir = null;
+    document.getElementById('vyDosya').value = '';
+    ykDurum('vyDurum', `✓ "${H.sekme}" sekmesi ${H.kisi} kişi, ${H.gun} günle ${H.yeniSekme ? 'açıldı ve yazıldı' : 'yeniden yazıldı'}.` +
+      (H.yeniSekme ? '\nYeni ayı listede görmek için sayfayı yenile.' : ''), 'ok');
+  } catch (err){
+    btn.disabled = false;
+    ykDurum('vyDurum', '✗ ' + err.message, 'err');
+  }
+});
 
 // ExcelJS hücre değeri → düz değer (formülde kayıtlı sonuç; hiç hesaplanmamışsa undefined)
 function vkHucre(v){

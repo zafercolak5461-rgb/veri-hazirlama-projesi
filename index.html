@@ -464,7 +464,28 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <button class="btn" id="ykAralikExcelBtn">⬇ Tarih Aralığını Excel'e Aktar</button>
             <span class="hint" style="margin:0;">Tarih → Bitiş arasındaki her gün ayrı sayfa</span>
           </div>
+          <div class="row" style="margin-top:8px;">
+            <button class="btn" id="ykKlasorSecBtn" title="Aylık yoklama dosyalarının tutulacağı klasör; bu bilgisayarda hatırlanır">📁 Klasör Seç</button>
+            <button class="btn ok" id="ykKlasoreEkleBtn" title="Tarih → Bitiş arasındaki günlerden ayın dosyasında olmayanlar eklenir; ayın dosyası yoksa oluşturulur">⬆ Aylık Dosyaya Ekle</button>
+            <span id="ykKlasorBilgi" class="hint" style="margin:0;"></span>
+          </div>
           <div id="ykAralikDurum" class="status"></div>
+        </div>
+        <div class="card">
+          <h2 style="margin:0 0 4px;">Rapor / İzin Listesi</h2>
+          <div class="hint" style="margin-bottom:8px;">Yukarıdaki Tarih → Bitiş aralığındaki günler hesaplanır. Takım lideri ve sebep seçerek kişileri günleriyle listeler; hiçbir takım lideri seçili değilse herkes, hiçbir sebep seçili değilse bütün sebepler gösterilir.</div>
+          <div class="row">
+            <button class="btn primary" id="ykSlHazirlaBtn">▶ Listeyi Hazırla</button>
+            <button class="btn" id="ykSlExcelBtn" disabled>⬇ Excel'e Aktar</button>
+          </div>
+          <div id="ykSlDurum" class="status"></div>
+          <div id="ykSlFiltre" style="display:none;margin-top:10px;">
+            <div class="row" style="margin-bottom:6px;"><b style="font-size:13px;">Takım lideri</b> <span class="hint" style="margin:0;">hiçbiri işaretli değilse herkes</span></div>
+            <div id="ykSlTakim" class="row" style="flex-wrap:wrap;gap:6px 14px;"></div>
+            <div class="row" style="margin:10px 0 6px;"><b style="font-size:13px;">Sebep</b> <span class="hint" style="margin:0;">hiçbiri işaretli değilse hepsi</span></div>
+            <div id="ykSlSebep" class="row" style="flex-wrap:wrap;gap:6px 14px;"></div>
+            <div class="prev-wrap" style="margin-top:12px;max-height:none;"><table class="prev" id="ykSlTablo"></table></div>
+          </div>
         </div>
         <div id="ykSonuc" style="display:none;">
           <div class="card" id="ykGeceKutu" style="display:none;">
@@ -5960,47 +5981,173 @@ function ykExcelSayfa(wb, s, sayfaAdi){
 // ---------- Tarih aralığı Excel'i (08.12.2026): her gün bir sayfa ----------
 // Her gün baştan hesaplanır: girişler GİRİŞ sekmesinden (yüklü dosya yalnız kendi günü için), vardiya/sebep Drive VARDİYA'nın
 // bugünkü halinden, elle sebep ve elle girişler kayıtlı sekmelerden. Girişi olmayan gün atlanır; sebebi olmayan kişi "SEBEP YOK" yazılır.
+// Tarih aralığındaki her günü hesaplar → { ayar, gunler:[{t, s}], atlanan, sebepsiz }
+async function ykAralikHesapla(bas, son, durumId){
+  if (!bas || !son) throw new Error('Başlangıç (Tarih) ve Bitiş tarihini seç.');
+  if (ykSira(son) < ykSira(bas)) throw new Error('Bitiş tarihi başlangıçtan önce olamaz.');
+  const tarihler = []; for (let t = bas; ykSira(t) <= ykSira(son) && tarihler.length < 370; t = ykTarihEkle(t, 1)) tarihler.push(t);
+  ykDurum(durumId, 'Personel, plan ve kayıtlar okunuyor…');
+  const adlar = await getSheetTabNames(YOKLAMA_SHEET_ID);
+  const [ayar, plan, [manRows, girRows]] = await Promise.all([ykAyarYukle(), ykPlanlariOku(),
+    ykOku([`'${YK_TAB.manuel}'!A1:F100000`, `'${YK_TAB.giris}'!A1:F200000`])]);
+  const elleRows = adlar.includes(YK_TAB.elleGiris) ? (await ykOku([`'${YK_TAB.elleGiris}'!A1:F100000`]))[0] : [];
+  const elleGun = t => { const out = new Map(); (elleRows || []).slice(1).forEach(r => { if (!r || ykTarih(r[0]) !== t) return; const sc = String(r[1] || '').trim(), saat = ykSaat(r[3]); if (sc && saat) out.set(sc, saat); }); return out; };
+  const onbellek = {}, gunler = [], atlanan = [], sebepsiz = [];
+  for (const t of tarihler){
+    ykDurum(durumId, `${t} hesaplanıyor… (${gunler.length} gün hazır)`);
+    const dosyadan = ykLogin && ykLogin.anaTarih === t ? ykLogin.girisler.get(t) : null;
+    const dosyaVar = dosyadan && [...dosyadan.values()].some(g => g.ilk);
+    const giris = dosyaVar ? dosyadan : ykGirisAyristir(girRows, t);
+    if (![...giris.values()].some(g => g.ilk)){ atlanan.push(t); continue; }
+    let planGun = null; for (const [, w] of plan.planlar){ if (w.has(t)){ planGun = w.get(t); break; } }
+    const sn = ykHesapla(ayar, t, planGun, await ykDriveGun(t, onbellek), giris, ykManuelAyristir(manRows, t), elleGun(t));
+    if (sn.sebepsiz && sn.sebepsiz.length) sebepsiz.push(`${t} (${sn.sebepsiz.length} kişi)`);
+    gunler.push({ t, s: sn });
+  }
+  return { ayar, gunler, atlanan, sebepsiz };
+}
+const ykAralikTarihleri = () => [ykIsoToTarih(document.getElementById('ykTarih').value), ykIsoToTarih(document.getElementById('ykTarih2').value)];
+function ykAralikEk(r){
+  const ek = [];
+  if (r.atlanan.length) ek.push(`Giriş kaydı olmadığı için atlanan: ${r.atlanan.join(', ')}`);
+  if (r.sebepsiz.length) ek.push(`Sebebi olmayan kişi (SEBEP YOK yazıldı): ${r.sebepsiz.join(', ')}`);
+  return ek;
+}
+function ykIndir(buf, ad){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = ad; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
 document.getElementById('ykAralikExcelBtn').addEventListener('click', async () => {
-  const bas = ykIsoToTarih(document.getElementById('ykTarih').value), son = ykIsoToTarih(document.getElementById('ykTarih2').value);
-  if (!bas || !son){ ykDurum('ykAralikDurum', '✗ Başlangıç ve bitiş tarihini seç.', 'err'); return; }
-  if (ykSira(son) < ykSira(bas)){ ykDurum('ykAralikDurum', '✗ Bitiş tarihi başlangıçtan önce olamaz.', 'err'); return; }
-  const gunler = []; for (let t = bas; ykSira(t) <= ykSira(son) && gunler.length < 370; t = ykTarihEkle(t, 1)) gunler.push(t);
+  const [bas, son] = ykAralikTarihleri();
   const btn = document.getElementById('ykAralikExcelBtn'); btn.disabled = true;
-  ykDurum('ykAralikDurum', 'Personel, plan ve kayıtlar okunuyor…');
   try {
-    const adlar = await getSheetTabNames(YOKLAMA_SHEET_ID);
-    const [ayar, plan, [manRows, girRows]] = await Promise.all([ykAyarYukle(), ykPlanlariOku(),
-      ykOku([`'${YK_TAB.manuel}'!A1:F100000`, `'${YK_TAB.giris}'!A1:F200000`])]);
-    const elleRows = adlar.includes(YK_TAB.elleGiris) ? (await ykOku([`'${YK_TAB.elleGiris}'!A1:F100000`]))[0] : [];
-    const elleGun = t => { const out = new Map(); (elleRows || []).slice(1).forEach(r => { if (!r || ykTarih(r[0]) !== t) return; const sc = String(r[1] || '').trim(), saat = ykSaat(r[3]); if (sc && saat) out.set(sc, saat); }); return out; };
-    const onbellek = {}, wb = new ExcelJS.Workbook(), atlanan = [], sebepsiz = [];
+    const r = await ykAralikHesapla(bas, son, 'ykAralikDurum');
+    if (!r.gunler.length){ ykDurum('ykAralikDurum', '✗ Seçilen aralıkta giriş kaydı olan gün yok (o günlerin Detaylı Durum dosyası Yoklama\'ya yüklenmemiş).', 'err'); return; }
+    const wb = new ExcelJS.Workbook();
     wb.creator = wb.lastModifiedBy = ykKaydeden() || 'Veri Hazırlama';
-    let n = 0;
-    for (const t of gunler){
-      ykDurum('ykAralikDurum', `${t} hesaplanıyor… (${n} gün hazır)`);
-      const dosyadan = ykLogin && ykLogin.anaTarih === t ? ykLogin.girisler.get(t) : null;
-      const dosyaVar = dosyadan && [...dosyadan.values()].some(g => g.ilk);
-      const giris = dosyaVar ? dosyadan : ykGirisAyristir(girRows, t);
-      if (![...giris.values()].some(g => g.ilk)){ atlanan.push(t); continue; }
-      let planGun = null; for (const [, w] of plan.planlar){ if (w.has(t)){ planGun = w.get(t); break; } }
-      const driveGun = await ykDriveGun(t, onbellek);
-      const sn = ykHesapla(ayar, t, planGun, driveGun, giris, ykManuelAyristir(manRows, t), elleGun(t));
-      if (sn.sebepsiz && sn.sebepsiz.length) sebepsiz.push(`${t} (${sn.sebepsiz.length} kişi)`);
-      ykExcelSayfa(wb, sn, t);
-      n++;
-    }
-    if (!n){ ykDurum('ykAralikDurum', '✗ Seçilen aralıkta giriş kaydı olan gün yok (o günlerin Detaylı Durum dosyası Yoklama\'ya yüklenmemiş).', 'err'); return; }
-    const buf = await wb.xlsx.writeBuffer();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = bas === son ? `Yoklama_${bas}.xlsx` : `Yoklama_${bas}-${son}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    const ek = [];
-    if (atlanan.length) ek.push(`Giriş kaydı olmadığı için atlanan: ${atlanan.join(', ')}`);
-    if (sebepsiz.length) ek.push(`Sebebi olmayan kişi (SEBEP YOK yazıldı): ${sebepsiz.join(', ')}`);
-    ykDurum('ykAralikDurum', `✓ ${n} günlük Excel hazırlandı.` + (ek.length ? ' ' + ek.join(' · ') : ''), ek.length ? 'warn' : 'ok');
+    r.gunler.forEach(g => ykExcelSayfa(wb, g.s, g.t));
+    ykIndir(await wb.xlsx.writeBuffer(), bas === son ? `Yoklama_${bas}.xlsx` : `Yoklama_${bas}-${son}.xlsx`);
+    const ek = ykAralikEk(r);
+    ykDurum('ykAralikDurum', `✓ ${r.gunler.length} günlük Excel hazırlandı.` + (ek.length ? ' ' + ek.join(' · ') : ''), ek.length ? 'warn' : 'ok');
   } catch(err){ ykDurum('ykAralikDurum', '✗ ' + err.message, 'err'); }
   finally { btn.disabled = false; }
+});
+
+// ---------- Aylık yoklama dosyaları (08.12.2026): klasör bir kez seçilir, her ay kendi dosyası ----------
+// Dosya adı: Yoklama_<Ay>_<Yıl>.xlsx. Ayın dosyasında sayfası olmayan günler eklenir (var olanlara dokunulmaz), sayfalar tarih sırasında.
+const YK_KLASOR_ANAHTAR = 'yk:klasor';
+const ykAyDosyaAdi = t => { const m = t.match(/^\d{2}\.(\d{2})\.(\d{4})$/), ay = YK_AYLAR[+m[1] - 1]; return `Yoklama_${ay.charAt(0) + ay.slice(1).toLocaleLowerCase('tr-TR')}_${m[2]}.xlsx`; };
+async function ykKlasorBilgiYaz(){ const h = await gvHedefOku(YK_KLASOR_ANAHTAR); document.getElementById('ykKlasorBilgi').textContent = h ? `Klasör: ${h.name}` : 'Klasör seçilmedi'; }
+ykKlasorBilgiYaz();
+document.getElementById('ykKlasorSecBtn').addEventListener('click', async () => {
+  try {
+    if (!window.showDirectoryPicker) throw new Error('Bu tarayıcı klasöre yazmayı desteklemiyor; Chrome ya da Edge kullan.');
+    const h = await window.showDirectoryPicker({ id:'yk-klasor', mode:'readwrite' });
+    await gvHedefYaz(YK_KLASOR_ANAHTAR, h); await ykKlasorBilgiYaz();
+    ykDurum('ykAralikDurum', `✓ Klasör seçildi: ${h.name}`, 'ok');
+  } catch(err){ if (err.name !== 'AbortError') ykDurum('ykAralikDurum', '✗ ' + err.message, 'err'); }
+});
+document.getElementById('ykKlasoreEkleBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('ykKlasoreEkleBtn'); btn.disabled = true;
+  try {
+    const klasor = await gvHedefOku(YK_KLASOR_ANAHTAR);
+    if (!klasor) throw new Error('Önce "Klasör Seç" ile klasörü seç.');
+    if (!(await gvIzin(klasor))) throw new Error('Klasöre yazma izni verilmedi.');
+    const [bas, son] = ykAralikTarihleri();
+    const r = await ykAralikHesapla(bas, son, 'ykAralikDurum');
+    const aylar = new Map(); r.gunler.forEach(g => { const ad = ykAyDosyaAdi(g.t); if (!aylar.has(ad)) aylar.set(ad, []); aylar.get(ad).push(g); });
+    const satirlar = [];
+    for (const [ad, gunler] of aylar){
+      ykDurum('ykAralikDurum', `${ad} yazılıyor…`);
+      const wb = new ExcelJS.Workbook();
+      let vardi = false;
+      try { const fh = await klasor.getFileHandle(ad); await wb.xlsx.load(await (await fh.getFile()).arrayBuffer()); vardi = true; }
+      catch(e){ if (e.name !== 'NotFoundError') throw new Error(`${ad} okunamadı: ${e.message}`); }
+      wb.creator = wb.creator || ykKaydeden() || 'Veri Hazırlama'; wb.lastModifiedBy = ykKaydeden() || 'Veri Hazırlama';
+      const eklenen = [], bulunan = [];
+      gunler.forEach(g => { if (wb.getWorksheet(g.t)) bulunan.push(g.t); else { ykExcelSayfa(wb, g.s, g.t); eklenen.push(g.t); } });
+      if (!eklenen.length){ satirlar.push(`${ad}: eklenecek gün yok (${bulunan.length} gün zaten var)`); continue; }
+      // Tarih adlı sayfalar tarih sırasında; diğer sayfalar (varsa) en sonda
+      const sira = w => ykSira(ykTarih(w.name)) || 99999999;
+      wb.worksheets.slice().sort((x, y) => sira(x) - sira(y)).forEach((w, i) => { w.orderNo = i; });
+      const buf = await wb.xlsx.writeBuffer();
+      const fh = await klasor.getFileHandle(ad, { create:true });
+      let w; try { w = await fh.createWritable(); } catch(e){ throw new Error(`${ad} yazılamadı; Excel'de açıksa kapatıp tekrar dene`); }
+      await w.write(buf); await w.close();
+      satirlar.push(`${ad}${vardi ? '' : ' (yeni)'}: ${eklenen.length} gün eklendi${bulunan.length ? `, ${bulunan.length} gün zaten vardı` : ''}`);
+    }
+    const ek = ykAralikEk(r);
+    if (!r.gunler.length) satirlar.push('Seçilen aralıkta giriş kaydı olan gün yok');
+    ykDurum('ykAralikDurum', '✓ ' + satirlar.join(' · ') + (ek.length ? ' · ' + ek.join(' · ') : ''), ek.length || !r.gunler.length ? 'warn' : 'ok');
+  } catch(err){ ykDurum('ykAralikDurum', '✗ ' + err.message, 'err'); }
+  finally { btn.disabled = false; }
+});
+
+// ---------- Rapor / İzin Listesi (08.12.2026): seçilen takım liderleri ve sebepler, kişiler günleriyle ----------
+let ykSl = null;   // { bas, son, kayitlar:[{t, sicil, ad, takim, sebep}] }
+document.getElementById('ykSlHazirlaBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('ykSlHazirlaBtn'); btn.disabled = true;
+  try {
+    const [bas, son] = ykAralikTarihleri();
+    const r = await ykAralikHesapla(bas, son, 'ykSlDurum');
+    const kayitlar = [];
+    r.gunler.forEach(g => g.s.kisiler.forEach(k => { if (k.exTur === 'izin' && k.exAciklama) kayitlar.push({ t: g.t, sicil: k.sicil, ad: k.ad, takim: k.takim || '', sebep: k.exAciklama }); }));
+    const eskiTk = new Set([...document.querySelectorAll('#ykSlTakim input:checked')].map(x => x.value));
+    const eskiSb = new Set([...document.querySelectorAll('#ykSlSebep input:checked')].map(x => x.value));
+    ykSl = { bas, son, kayitlar };
+    const kutu = (v, sayi, secili, ad) => `<label style="margin:0;"><input type="checkbox" value="${ykEsc(v)}"${secili.has(v) ? ' checked' : ''}> ${ykEsc(v)}${sayi != null ? ` <span class="soluk">(${sayi})</span>` : ''}</label>`;
+    document.getElementById('ykSlTakim').innerHTML = r.ayar.takimlar.map(t => kutu(t, null, eskiTk)).join('');
+    const sb = new Map(); kayitlar.forEach(x => sb.set(x.sebep, (sb.get(x.sebep) || 0) + 1));
+    document.getElementById('ykSlSebep').innerHTML = [...sb.entries()].sort((a, b) => a[0].localeCompare(b[0], 'tr')).map(([v, n]) => kutu(v, n, eskiSb)).join('') || '<span class="soluk">Bu aralıkta rapor/izin kaydı yok.</span>';
+    document.getElementById('ykSlFiltre').style.display = 'block';
+    ykSlCiz();
+    const ek = ykAralikEk(r);
+    ykDurum('ykSlDurum', `✓ ${r.gunler.length} gün hesaplandı (${bas} – ${son}).` + (ek.length ? ' ' + ek.join(' · ') : ''), ek.length ? 'warn' : 'ok');
+  } catch(err){ ykDurum('ykSlDurum', '✗ ' + err.message, 'err'); }
+  finally { btn.disabled = false; }
+});
+['ykSlTakim', 'ykSlSebep'].forEach(id => document.getElementById(id).addEventListener('change', () => ykSlCiz()));
+// Ekrandaki seçime göre: kişi + sebep başına bir satır, günleri ve gün sayısıyla
+function ykSlSatirlar(){
+  if (!ykSl) return [];
+  const tk = new Set([...document.querySelectorAll('#ykSlTakim input:checked')].map(x => ykAnahtar(x.value)));
+  const sb = new Set([...document.querySelectorAll('#ykSlSebep input:checked')].map(x => x.value));
+  const m = new Map();
+  ykSl.kayitlar.filter(x => (!tk.size || tk.has(ykAnahtar(x.takim))) && (!sb.size || sb.has(x.sebep))).forEach(x => {
+    const a = x.sicil + '|' + x.sebep;
+    if (!m.has(a)) m.set(a, { sicil: x.sicil, ad: x.ad, takim: x.takim, sebep: x.sebep, gunler: [] });
+    m.get(a).gunler.push(x.t);
+  });
+  return [...m.values()].sort((a, b) => a.sebep.localeCompare(b.sebep, 'tr') || a.ad.localeCompare(b.ad, 'tr'));
+}
+function ykSlCiz(){
+  const l = ykSlSatirlar(), kisa = t => t.slice(0, 5);
+  document.getElementById('ykSlExcelBtn').disabled = !l.length;
+  document.getElementById('ykSlTablo').innerHTML = !l.length ? '<tr><td class="soluk">Seçime uyan kayıt yok.</td></tr>' :
+    '<tr><th>Sicil</th><th>Ad Soyad</th><th>Takım Lideri</th><th>Sebep</th><th class="sayi">Gün</th><th>Tarihler</th></tr>' +
+    l.map(x => `<tr><td>${x.sicil}</td><td>${ykEsc(x.ad.toLocaleUpperCase('tr-TR'))}</td><td>${ykEsc(x.takim.toLocaleUpperCase('tr-TR'))}</td><td>${ykEsc(x.sebep)}</td><td class="sayi">${x.gunler.length}</td><td>${x.gunler.map(kisa).join(', ')}</td></tr>`).join('');
+}
+document.getElementById('ykSlExcelBtn').addEventListener('click', async () => {
+  const l = ykSlSatirlar(); if (!l.length) return;
+  const wb = new ExcelJS.Workbook();
+  wb.creator = wb.lastModifiedBy = ykKaydeden() || 'Veri Hazırlama';
+  const ws = wb.addWorksheet('Rapor İzin Listesi', { views:[{ showGridLines:false, state:'frozen', ySplit:2 }] });
+  const ince = { style:'thin', color:{ argb:'FF000000' } }, kenar = { top:ince, left:ince, bottom:ince, right:ince };
+  const bas = ['Sicil', 'Ad Soyad', 'Takım Lideri', 'Sebep', 'Gün', 'Tarihler'];
+  ws.mergeCells(1, 1, 1, bas.length);
+  const b1 = ws.getCell(1, 1); b1.value = `Rapor / İzin Listesi ${ykSl.bas} – ${ykSl.son}`;
+  b1.font = { name:'Calibri', size:12, bold:true }; b1.alignment = { horizontal:'center', vertical:'middle' };
+  bas.forEach((h, i) => { const c = ws.getCell(2, i + 1); c.value = h; c.font = { name:'Calibri', size:11, bold:true }; c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:'FF00B0F0' } }; c.border = kenar; c.alignment = { horizontal:'center', vertical:'middle' }; });
+  l.forEach((x, j) => {
+    [Number(x.sicil) || x.sicil, x.ad.toLocaleUpperCase('tr-TR'), x.takim.toLocaleUpperCase('tr-TR'), x.sebep, x.gunler.length, x.gunler.join(', ')].forEach((v, i) => {
+      const c = ws.getCell(3 + j, i + 1); c.value = v; c.font = { name:'Calibri', size:11 }; c.border = kenar;
+      c.alignment = { horizontal: i === 0 || i === 4 ? 'center' : 'left', vertical:'middle', wrapText: i === 5 };
+    });
+  });
+  [10, 28, 22, 20, 7, 60].forEach((w, i) => ws.getColumn(i + 1).width = w);
+  ykIndir(await wb.xlsx.writeBuffer(), `Rapor_Izin_Listesi_${ykSl.bas}-${ykSl.son}.xlsx`);
 });
 
 // "Vardiya Yok" haftası: Personel planını (Sosyal Medya görevlileri hariç) ayarlardan üretir.

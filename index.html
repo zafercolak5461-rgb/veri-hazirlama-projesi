@@ -197,6 +197,7 @@
   .yk-cms-kart{ background:var(--panel2, #F9FAFB); border:1px solid var(--line); border-left:4px solid; border-radius:8px; padding:6px 10px; min-width:170px; display:flex; flex-direction:column; gap:2px; }
   .yk-cms-kart b{ font-size:13px; font-weight:600; }
   .yk-cms-kart span{ font-size:11.5px; color:var(--dim); }
+  .yk-cms-kart span.yk-cms-ek{ font-size:10.5px; opacity:.75; }
   [data-ykms] .yk-ms-x{ display:none; position:absolute; right:24px; top:50%; transform:translateY(-50%); width:20px; height:20px; line-height:20px; text-align:center; border-radius:5px; background:#FDE2E2; color:#DC2626; font-size:12px; font-weight:700; cursor:pointer; z-index:2; }
   [data-ykms].secili:hover .yk-ms-x{ display:block; }
   [data-ykms].secili:hover .gv-gun-btn{ padding-right:52px; }
@@ -6342,8 +6343,9 @@ document.getElementById('ykCmsBtn').addEventListener('click', async () => {
     const eksik = beklenen.filter(k => !cmsSet.has(ykAd(k.tegsoft)));
     const fazla = cms.adlar.filter(a => { const k = ykAd(a), g = (ayar.adTasi && ayar.adTasi.get(k)) || k; return !gorulen.has(g) && !perAd.has(g); });
     // Kişi kartı: ad kalın; alt satırda vardiya ve (yoklamada varsa) giriş saati; sol şerit listenin rengi
-    const kart = (renk, ad, alt) => `<div class="yk-cms-kart" style="border-left-color:${renk};"><b>${ykEsc(ad)}</b>${alt ? `<span>${ykEsc(alt)}</span>` : ''}</div>`;
-    const kisi = renk => k => kart(renk, k.ad.toLocaleUpperCase('tr-TR'), [k.vardiya || 'vardiya yok', k.login ? `giriş ${String(k.login).slice(0, 5)}` : ''].filter(Boolean).join(' · '));
+    const kart = (renk, ad, alt, alt2) => `<div class="yk-cms-kart" style="border-left-color:${renk};"><b>${ykEsc(ad)}</b>${alt ? `<span>${ykEsc(alt)}</span>` : ''}${alt2 ? `<span class="yk-cms-ek">${ykEsc(alt2)}</span>` : ''}</div>`;
+    const kisi = renk => k => kart(renk, k.ad.toLocaleUpperCase('tr-TR'), [k.vardiya || 'vardiya yok', k.login ? `giriş ${String(k.login).slice(0, 5)}` : ''].filter(Boolean).join(' · '),
+      [k.sicil, String(k.takim || '').toLocaleUpperCase('tr-TR')].filter(Boolean).join(' · '));
     const liste = (baslik, ogeler) => ogeler.length ? `<details style="margin:6px 0;font-size:13px;"><summary style="cursor:pointer;">${baslik} (${ogeler.length})</summary><div class="yk-cms-kartlar">${ogeler.join('')}</div></details>` : '';
     const sorun = eksik.length || fazla.length;
     el.innerHTML = `<div class="status ${sorun ? 'warn' : 'ok'}" style="margin:0;">${sorun ? '⚠' : '✓'} ${bugun} ${ykIki(d.getHours())}:${ykIki(d.getMinutes())} · Beklenen ${beklenen.length} · CMS ${cms.adlar.length}${cms.toplam != null && cms.toplam !== cms.adlar.length ? ` (ekranda Toplam: ${cms.toplam})` : ''} · Eksik ${eksik.length}${fazla.length ? ` · Personel listesinde olmayan ${fazla.length}` : ''}${biten.length ? ` <span class="soluk">· vardiyası bittiği için düşülen ${biten.length}</span>` : ''}</div>` +

@@ -462,6 +462,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           </div>
           <div class="row" style="margin-top:12px;">
             <label>Tarih: <input type="date" id="ykTarih"></label>
+            <button class="btn" id="ykBugunBtn" title="Tarih ve Bitiş bugüne gelir">Bugün</button>
             <button class="btn primary" id="ykHesaplaBtn">▶ Yoklamayı Hazırla</button>
           </div>
           <div id="ykGunlukDurum" class="status"></div>
@@ -6035,6 +6036,10 @@ async function ykAralikHesapla(bas, son, durumId){
     document.getElementById('ykTarih2').value = `${y}-${iki(a)}-${iki(buAy ? bugun.getDate() : sonGun)}`;
   };
   ay.addEventListener('change', uygula); yil.addEventListener('change', uygula);
+  document.getElementById('ykBugunBtn').addEventListener('click', () => {
+    const t = ykTarihToIso(ykTarih(new Date()));
+    document.getElementById('ykTarih').value = t; document.getElementById('ykTarih2').value = t; ay.value = '';
+  });
 })();
 const ykAralikTarihleri = () => [ykIsoToTarih(document.getElementById('ykTarih').value), ykIsoToTarih(document.getElementById('ykTarih2').value)];
 function ykAralikEk(r){

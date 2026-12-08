@@ -601,6 +601,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <label>Özel durum: <input type="text" id="ykPerOzel" class="yk-liste-ac" list="ykPerOzelListe" placeholder="— yok —" style="min-width:200px;" autocomplete="off"></label>
             <datalist id="ykPerOzelListe"></datalist>
             <label id="ykPerOzelTurWrap" style="display:none;">Yeni özel durum türü: <select id="ykPerOzelTur"><option>Bilgi</option><option>İzin</option></select></label>
+            <label>Başlangıç: <input type="date" id="ykPerBaslangic"></label>
             <label>Bitiş: <input type="date" id="ykPerBitis"></label>
             <button class="btn ok" id="ykPerKaydetBtn">💾 Kaydet</button>
             <button class="btn" id="ykPerTemizleBtn">Temizle</button>
@@ -4905,7 +4906,13 @@ function ykSutun(baslik, ad){ const a = ykAnahtar(ad); return (baslik || []).fin
 
 // Sheets satırlarından ayar tabloları.
 const YK_ESKI_AD_BASLIK = 'Eski Tegsoft Adları';
-const YK_PERSONEL_BASLIK = ['Sicil', 'Tegsoft Adı', 'Ad Soyad', 'Görev', 'Özel Durum', 'Özel Durum Bitiş', 'Takım Lideri', YK_ESKI_AD_BASLIK];
+const YK_PERSONEL_BASLIK = ['Sicil', 'Tegsoft Adı', 'Ad Soyad', 'Görev', 'Özel Durum', 'Özel Durum Bitiş', 'Takım Lideri', YK_ESKI_AD_BASLIK, 'Özel Durum Başlangıç'];
+// Özel durum o gün geçerli mi: Başlangıç (boşsa sınırsız) ≤ gün ≤ Bitiş (boşsa sınırsız)
+function ykOzelAktifMi(p, tarih){
+  if (!p || !p.ozel) return false;
+  const g = ykSira(tarih);
+  return (!p.baslangic || ykSira(p.baslangic) <= g) && (!p.bitis || ykSira(p.bitis) >= g);
+}
 // Tegsoft adıyla tutulan bir Map'te eski adla gelen kayıtları güncel ada taşır (yeni Map döner; aynı kişinin iki adı da varsa
 // diziler birleştirilir, değilse güncel addaki kayıt esas alınır).
 function ykAdlariTasi(m, ayar){
@@ -4923,13 +4930,13 @@ function ykAyarlariKur(personelRows, gorevRows, sebepRows, ozelRows, ayarRows){
   const bas = personelRows[0] || [];
   const c = { sicil: ykSutun(bas,'Sicil'), teg: ykSutun(bas,'Tegsoft Adı'), ad: ykSutun(bas,'Ad Soyad'), gorev: ykSutun(bas,'Görev'),
               ozel: ykSutun(bas,'Özel Durum'), bitis: ykSutun(bas,'Özel Durum Bitiş'), takim: ykSutun(bas,'Takım Lideri'),
-              eski: ykSutun(bas, YK_ESKI_AD_BASLIK) };
+              eski: ykSutun(bas, YK_ESKI_AD_BASLIK), baslangic: ykSutun(bas, 'Özel Durum Başlangıç') };
   if (c.sicil < 0 || c.teg < 0) throw new Error('PERSONEL sekmesinde "Sicil" ve "Tegsoft Adı" başlıkları bulunamadı.');
   const temiz = v => String(v == null ? '' : v).replace(/ /g, ' ').trim();
   const al = (r, i) => i >= 0 ? temiz(r[i]) : '';
   const personel = personelRows.slice(1).map((r, i) => ({
     satir: i + 2, sicil: al(r, c.sicil), tegsoft: al(r, c.teg), ad: al(r, c.ad) || al(r, c.teg),
-    gorev: al(r, c.gorev), ozel: al(r, c.ozel), bitis: ykTarih(al(r, c.bitis)), takim: al(r, c.takim),
+    gorev: al(r, c.gorev), ozel: al(r, c.ozel), bitis: ykTarih(al(r, c.bitis)), baslangic: ykTarih(al(r, c.baslangic)), takim: al(r, c.takim),
     eskiAdlar: al(r, c.eski).split(/[,;]/).map(x => x.trim()).filter(Boolean),
   })).filter(p => p.sicil);
   // Eski Tegsoft adı → güncel Tegsoft adı (soyadı değişenler). Raporda eski adla gelen satır bu kişiye sayılır.
@@ -5108,7 +5115,7 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris){
     // Drive VARDİYA esas: kişinin Drive'da değeri varsa Haftalık Plan'a bakılmaz; plan yalnız Drive'da boşsa yedektir.
     const planVal = !String(driveVal).trim() && planGun ? (planGun.get(p.sicil) || '') : '';
     const man = manuel.get(p.sicil) || null;
-    const ozelAktif = p.ozel && (!p.bitis || ykSira(p.bitis) >= sira);
+    const ozelAktif = ykOzelAktifMi(p, tarih);
     const ozelIzin = ozelAktif && ykAnahtar(ayar.ozelTur.get(ykAnahtar(p.ozel)) || '') === 'İZİN';
     // Sebep önceliği: Drive VARDİYA'daki kod (sistemden gelir, esas) > elle girilen (Drive henüz güncellenmemişken) > plandaki kod > özel durum (İzin türü)
     // Elle girilen, Drive kodunun eşdeğeriyse (SEBEPLER > Drive Karşılığı) elle girilen ad esas alınır, uyarı çıkmaz.
@@ -5172,7 +5179,7 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris){
   // DÜZENLEME sayfasındaki "Açıklama" sütunu: büyük harf değer + renk türü (izin / sm / off / bilgi).
   for (const k of kisiler){
     const p = ayar.personel.find(x => x.sicil === k.sicil);
-    const ozelAktif = p && p.ozel && (!p.bitis || ykSira(p.bitis) >= sira);
+    const ozelAktif = ykOzelAktifMi(p, tarih);
     if (k.sebepGrup){ k.exAciklama = k.sebepAd; k.exTur = 'izin'; }
     else if (k.durum === 'Gelmedi' && k.rg !== 'SM'){ k.exAciklama = 'SEBEP YOK'; k.exTur = 'izin'; }
     else if (k.durum === 'Çalışmıyor' || k.durum === 'Plan yok'){ k.exAciklama = 'OFF'; k.exTur = 'off'; }
@@ -5267,7 +5274,7 @@ async function ykGunSatirlariniYaz(sekme, tarih, yeni, sutun){
 }
 let ykAyar = null;
 async function ykAyarYukle(){
-  const [p, g, s, o, a] = await ykOku([`'${YK_TAB.personel}'!A1:H2000`, `'${YK_TAB.gorev}'!A1:B200`, `'${YK_TAB.sebep}'!A1:F500`, `'${YK_TAB.ozel}'!A1:D200`, `'${YK_TAB.ayar}'!A1:B100`]);
+  const [p, g, s, o, a] = await ykOku([`'${YK_TAB.personel}'!A1:I2000`, `'${YK_TAB.gorev}'!A1:B200`, `'${YK_TAB.sebep}'!A1:F500`, `'${YK_TAB.ozel}'!A1:D200`, `'${YK_TAB.ayar}'!A1:B100`]);
   ykAyar = ykAyarlariKur(p, g, s, o, a);
   return ykAyar;
 }
@@ -6262,7 +6269,7 @@ function ykVardiyaYokPlan(ayar, hafta){
     const ozelSaat = p.ozel ? ayar.ozelVySaat.get(ykAnahtar(p.ozel)) : '';
     kisiler.set(p.sicil, { ad: p.ad, gunler: gunler.map(t => {
       if (haftaSonuMu(t)) return ayar.vyHaftaSonu;
-      const aktif = ozelSaat && (!p.bitis || ykSira(p.bitis) >= ykSira(t));
+      const aktif = ozelSaat && ykOzelAktifMi(p, t);
       return aktif ? ozelSaat : haftaIci;
     }) });
   }
@@ -6548,12 +6555,12 @@ function ykPerCiz(){
     .sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
   document.getElementById('ykPerSayi').textContent = `${ykAyar.personel.length} kişi` + (q ? ` · ${liste.length} gösteriliyor` : '');
   const bugun = ykSira(ykTarih(new Date()));
-  document.getElementById('ykPerTablo').innerHTML = '<tr><th>Sicil</th><th>Ad Soyad</th><th>Tegsoft Adı</th><th>Görev</th><th>Takım Lideri</th><th>Özel Durum</th><th>Bitiş</th><th>Kalan</th><th></th></tr>' +
+  document.getElementById('ykPerTablo').innerHTML = '<tr><th>Sicil</th><th>Ad Soyad</th><th>Tegsoft Adı</th><th>Görev</th><th>Takım Lideri</th><th>Özel Durum</th><th>Başlangıç</th><th>Bitiş</th><th>Kalan</th><th></th></tr>' +
     liste.map(p => {
       const bitti = p.bitis && ykSira(p.bitis) < bugun;
       const kalan = p.ozel && !bitti ? ykKalanGun(p.bitis, ykTarih(new Date())) : null;
       return `<tr><td>${p.sicil}</td><td>${ykEsc(p.ad)}</td><td>${ykEsc(p.tegsoft)}</td><td>${ykEsc(p.gorev)}</td><td>${ykEsc(p.takim)}</td>` +
-        `<td class="${bitti ? 'soluk' : ''}">${ykEsc(p.ozel)}${bitti ? ' (bitti)' : ''}</td><td>${p.bitis}</td>` +
+        `<td class="${bitti ? 'soluk' : ''}">${ykEsc(p.ozel)}${bitti ? ' (bitti)' : ''}</td><td>${p.baslangic || ''}</td><td>${p.bitis}</td>` +
         `<td class="${kalan != null && kalan <= ykAyar.uyariGun ? 'yaklasan' : ''}">${ykKalanYazi(kalan)}</td>` +
         `<td><button class="btn y-btn" data-perduz="${p.sicil}">Düzenle</button> <button class="btn y-btn${ykPerSilinecek === p.sicil ? ' onay' : ''}" data-persil="${p.sicil}">${ykPerSilinecek === p.sicil ? 'Emin misin? Çıkar' : 'Çıkar'}</button></td></tr>`;
     }).join('');
@@ -6570,6 +6577,7 @@ function ykPerFormaYukle(p){
   document.getElementById('ykPerOzel').value = p.ozel;
   document.getElementById('ykPerTakim').value = p.takim || '';
   document.getElementById('ykPerBitis').value = ykTarihToIso(p.bitis);
+  document.getElementById('ykPerBaslangic').value = ykTarihToIso(p.baslangic);
   ykPerOzelTurGoster();
   ykDurum('ykPerDurum', '');
 }
@@ -6601,7 +6609,7 @@ document.getElementById('ykPerTablo').addEventListener('click', e => {
 function ykPerTemizle(){
   ykPerDuzenlenen = null;
   document.getElementById('ykPerFormBaslik').textContent = 'Kişi Ekle';
-  ['ykPerSicil','ykPerTegsoft','ykPerAd','ykPerBitis','ykPerOzel','ykPerTakim'].forEach(id => document.getElementById(id).value = '');
+  ['ykPerSicil','ykPerTegsoft','ykPerAd','ykPerBitis','ykPerBaslangic','ykPerOzel','ykPerTakim'].forEach(id => document.getElementById(id).value = '');
   ykPerOzelTurGoster();
 }
 document.getElementById('ykPerTemizleBtn').addEventListener('click', ykPerTemizle);
@@ -6615,6 +6623,7 @@ document.getElementById('ykPerKaydetBtn').addEventListener('click', async () => 
     gorev: document.getElementById('ykPerGorev').value,
     ozel: varOlan || ozelHam,
     bitis: ykIsoToTarih(document.getElementById('ykPerBitis').value),
+    baslangic: ykIsoToTarih(document.getElementById('ykPerBaslangic').value),
     takim: (() => { const v = document.getElementById('ykPerTakim').value.replace(/\s+/g, ' ').trim(); const b = ykAyar.takimlar.find(t => ykAnahtar(t) === ykAnahtar(v)); return b || v.toLocaleUpperCase('tr-TR'); })(),
   };
   if (!/^\d{4,6}$/.test(k.sicil) || !k.tegsoft){ ykDurum('ykPerDurum', 'Sicil (sayı) ve Tegsoft adı zorunlu.', 'err'); return; }
@@ -6651,7 +6660,7 @@ async function ykPerYaz(degistir, mesaj, formuTemizle){
     const liste = degistir(ykAyar.personel.map(p => Object.assign({}, p)));
     liste.sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
     await ykBaslikYaz(YK_TAB.personel, YK_PERSONEL_BASLIK);
-    await ykSekmeYaz(YK_TAB.personel, liste.map(p => [p.sicil, p.tegsoft, p.ad, p.gorev, p.ozel, p.bitis, p.takim || '', (p.eskiAdlar || []).join(', ')]));
+    await ykSekmeYaz(YK_TAB.personel, liste.map(p => [p.sicil, p.tegsoft, p.ad, p.gorev, p.ozel, p.bitis, p.takim || '', (p.eskiAdlar || []).join(', '), p.baslangic || '']));
     await ykAyarYukle();
     ykPerFormSecenek();
     if (formuTemizle) ykPerTemizle();
@@ -7186,7 +7195,7 @@ function gvHesapla(g){
     if (yok){
       sutunlar.filter(s => ['TARİH','PERSONEL LİSTESİ'].includes(ykAnahtar(s.kaynak))).forEach(s => { deger[s.baslik] = ham(s.kaynak, s.alan); });
       kisiler.push({ sicil: p.sicil, ad: p.ad, tegsoft: p.tegsoft, grup: ayar.gorevGrup.get(ykAnahtar(p.gorev)) || '', takim: p.takim, degerler: deger,
-                     yok: true, sebep: '', ozel: p.ozel || '', bitis: p.bitis || '' });
+                     yok: true, sebep: '', ozel: p.ozel || '', bitis: p.bitis || '', baslangic: p.baslangic || '' });
       continue;
     }
     sutunlar.forEach(s => hesapla(s, new Set()));
@@ -7468,7 +7477,7 @@ async function gvArsivdenAc(){
         const p = pm.get(k.sicil);
         k.takim = p ? p.takim : '';   // takım lideri her zaman güncel listeden
         // Özel durum (İstifa, Doğum İzni…) arşivde tutulmaz: sebep yeniden bulunurken Personel Listesi'nden (Sicil ile)
-        k.ozel = p ? (p.ozel || '') : ''; k.bitis = p ? (p.bitis || '') : '';
+        k.ozel = p ? (p.ozel || '') : ''; k.bitis = p ? (p.bitis || '') : ''; k.baslangic = p ? (p.baslangic || '') : '';
         if (k.yok && k.sebep) k.arsivSebep = k.sebep;   // hiçbir kaynakta sebep çıkmazsa arşivdeki kayıtlı sebep kalır
         gvSutunlar.forEach(x => {     // tarih ve personel sütunları arşivde ayrıca tutulmaz
           const kay = ykAnahtar(x.kaynak);
@@ -7676,14 +7685,14 @@ function gvSebepBul(k, kay){
     const kv = kay.kayit.get(k.sicil), ks = kv && typeof kv === 'object' ? kv.sebep : kv;
     if (ykDriveEsdeger(gvSebepSecenek, ks, dv)) return { sebep: ks, kaynak: 'Yoklama' };
     // İzin türü özel durumun Drive Karşılığı (ör. Doğum Öncesi İzin ↔ Rapor): özel durum gösterilir
-    if (k.ozel && (!k.bitis || ykSira(k.bitis) >= ykSira(kay.tarih)) && ykOzelDriveEsdeger(gvOzelListe, k.ozel, dv)) return { sebep: k.ozel, kaynak: 'Özel durum' };
+    if (ykOzelAktifMi(k, kay.tarih) && ykOzelDriveEsdeger(gvOzelListe, k.ozel, dv)) return { sebep: k.ozel, kaynak: 'Özel durum' };
     return { sebep: dv, kaynak: 'VARDİYA' };
   }
   if (kay.elle.has(k.sicil)) return { sebep: kay.elle.get(k.sicil), kaynak: 'elle' };
   if (kay.kayit.has(k.sicil)){ const v = kay.kayit.get(k.sicil); return typeof v === 'object' ? { sebep: v.sebep, kaynak: 'Yoklama', calismiyor: true } : { sebep: v, kaynak: 'Yoklama' }; }
   const pv = String(kay.plan.get(k.sicil) || '').trim();
   if (pv && !ykVardiya(pv)) return { sebep: pv, kaynak: 'Plan' };
-  if (k.ozel && (!k.bitis || ykSira(k.bitis) >= ykSira(kay.tarih))) return { sebep: k.ozel, kaynak: 'Özel durum' };
+  if (ykOzelAktifMi(k, kay.tarih)) return { sebep: k.ozel, kaynak: 'Özel durum' };
   return { sebep: '', kaynak: '' };
 }
 // Raporda verisi olmayan kişi: yalnız Tarih ve Personel Listesi kaynaklı sütunlar dolu
@@ -7698,7 +7707,7 @@ function gvGelmeyen(p, tarih, ayar){
     }
   });
   return { sicil: p.sicil, ad: p.ad, tegsoft: p.tegsoft, grup: ayar.gorevGrup.get(ykAnahtar(p.gorev)) || '', takim: p.takim, degerler,
-           yok: true, sebep: '', ozel: p.ozel || '', bitis: p.bitis || '' };
+           yok: true, sebep: '', ozel: p.ozel || '', bitis: p.bitis || '', baslangic: p.baslangic || '' };
 }
 // Detaylı Durum oturumları → Map(ykAd → [[bas, son]] saniye, o güne kırpılmış, birleştirilmiş)
 function gvOturumlar(dosya, tarih){

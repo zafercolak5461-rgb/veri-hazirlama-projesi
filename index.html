@@ -482,6 +482,18 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           <div id="ykAralikDurum" class="status"></div>
         </div>
         <div class="card">
+          <h2 id="ykCmsBaslik" style="margin:0;cursor:pointer;user-select:none;display:flex;align-items:center;gap:8px;" title="Aç / kapat">
+            <span id="ykCmsOk" style="display:inline-block;width:14px;">▸</span> CMS Kontrol
+            <span id="ykCmsKapaliNot" style="font-size:12px;font-weight:400;color:var(--dim);">(kapalı — açmak için tıkla)</span>
+          </h2>
+          <div id="ykCmsGovde" style="display:none;margin-top:8px;">
+            <div class="hint" style="margin-bottom:6px;">CMS ekranında Ctrl+A ile hepsini seçip kopyala, buraya yapıştır. Bugün giriş yapmış ve vardiyası şu an süren personel, CMS'teki listeyle karşılaştırılır.</div>
+            <textarea id="ykCmsMetin" rows="3" style="width:100%;font-size:12px;" placeholder="CMS ekranını buraya yapıştır…"></textarea>
+            <div class="row" style="margin-top:6px;"><button class="btn primary" id="ykCmsBtn">▶ Kontrol Et</button></div>
+            <div id="ykCmsSonuc" style="margin-top:6px;"></div>
+          </div>
+        </div>
+        <div class="card">
           <h2 id="ykSlBaslik" style="margin:0 0 4px;cursor:pointer;user-select:none;display:flex;align-items:center;gap:8px;" title="Aç / kapat">
             <span id="ykSlOk" style="display:inline-block;width:14px;">▸</span> Rapor / İzin Listesi
             <span id="ykSlKapaliNot" style="font-size:12px;font-weight:400;color:var(--dim);">(kapalı — açmak için tıkla)</span>
@@ -5477,7 +5489,7 @@ function ykSayfaAc(id){
   if (id === 'gunluk' && !document.getElementById('ykTarih').value) document.getElementById('ykTarih').value = ykTarihToIso(ykTarih(new Date()));
   if (id === 'gunluk') ykSlSeciciler();
 }
-function ykDurum(id, msg, tur){ const el = document.getElementById(id); el.textContent = msg || ''; el.className = 'status' + (tur ? ' ' + tur : ''); }
+function ykDurum(id, msg, tur){ const el = id && document.getElementById(id); if (!el) return; el.textContent = msg || ''; el.className = 'status' + (tur ? ' ' + tur : ''); }
 function ykEsc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
 function ykYuzde(x){ return (x * 100).toFixed(1).replace('.', ',') + '%'; }
 function ykKaydeden(){ return currentUserDisplayName || currentUserEmail || ''; }
@@ -6258,6 +6270,65 @@ document.getElementById('ykKlasoreEkleBtn').addEventListener('click', async () =
     if (!r.gunler.length) satirlar.push('Seçilen aralıkta giriş kaydı olan gün yok');
     ykDurum('ykAralikDurum', '✓ ' + satirlar.join(' · ') + (ek.length ? ' · ' + ek.join(' · ') : ''), ek.length || !r.gunler.length ? 'warn' : 'ok');
   } catch(err){ ykDurum('ykAralikDurum', '✗ ' + err.message, 'err'); }
+  finally { btn.disabled = false; }
+});
+
+// ---------- CMS Kontrol (08.12.2026): CMS ekranından yapıştırılan liste ile bugün hatta olması gerekenler ----------
+// Kart ve ayrıntı listeleri kapalı gelir; sorun yoksa yalnız özet satırı görünür.
+function ykCmsKatla(kapali){
+  document.getElementById('ykCmsGovde').style.display = kapali ? 'none' : '';
+  document.getElementById('ykCmsOk').textContent = kapali ? '▸' : '▾';
+  document.getElementById('ykCmsKapaliNot').style.display = kapali ? '' : 'none';
+  try { localStorage.setItem('ykCmsKapali', kapali ? '1' : '0'); } catch (e){}
+}
+document.getElementById('ykCmsBaslik').addEventListener('click', () => ykCmsKatla(document.getElementById('ykCmsGovde').style.display !== 'none'));
+try { if (localStorage.getItem('ykCmsKapali') === '0') ykCmsKatla(false); } catch (e){}
+// CMS metni: büyük harfli ad satırının hemen altında 4–6 haneli dahili numara → ad listesi; "Toplam: N" varsa o da alınır
+function ykCmsAyristir(metin){
+  const l = String(metin || '').replace(/\r/g, '').split('\n').map(x => x.trim());
+  const adlar = [];
+  for (let i = 0; i < l.length - 1; i++){
+    if (/^\d{4,6}$/.test(l[i + 1]) && /^[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ' .]+$/.test(l[i]) && l[i].includes(' ')) adlar.push(l[i]);
+  }
+  const t = String(metin || '').match(/Toplam:\s*(\d+)/);
+  return { adlar, toplam: t ? Number(t[1]) : null };
+}
+document.getElementById('ykCmsBtn').addEventListener('click', async () => {
+  const el = document.getElementById('ykCmsSonuc'), btn = document.getElementById('ykCmsBtn');
+  const cms = ykCmsAyristir(document.getElementById('ykCmsMetin').value);
+  if (!cms.adlar.length){ el.innerHTML = '<div class="status err">✗ Metinde personel bulunamadı. CMS ekranında Ctrl+A ile seçip kopyaladığından emin ol.</div>'; return; }
+  btn.disabled = true; el.innerHTML = '<div class="status">Bugünün yoklaması hesaplanıyor…</div>';
+  try {
+    const bugun = ykTarih(new Date());
+    const r = await ykAralikHesapla(bugun, bugun, null);
+    if (!r.gunler.length){ el.innerHTML = '<div class="status err">✗ Bugün için giriş kaydı yok. Önce bugünün Detaylı Durum dosyasını yükle.</div>'; return; }
+    const s = r.gunler[0].s, ayar = r.ayar;
+    const d = new Date(), simdi = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    const cmsSet = new Set(cms.adlar.map(a => { const k = ykAd(a); return (ayar.adTasi && ayar.adTasi.get(k)) || k; }));
+    const beklenen = [], biten = [], gorulen = new Set();
+    s.kisiler.forEach(k => {
+      if (!k.login || k.hattanCikti) return;
+      const a = ykAd(k.tegsoft); gorulen.add(a);
+      const vs = gvVardiyaBasSure(k.vardiya);
+      if (vs && simdi >= Math.min(vs.bas + vs.sure, 86400)){ if (!cmsSet.has(a)) biten.push(k); return; }
+      if (vs && simdi < vs.bas) return;   // vardiyası henüz başlamadı
+      beklenen.push(k);
+    });
+    // Yoklama dosyası çekildikten sonra giriş yapanlar (CMS'te var, girişi henüz görünmüyor): beklenene eklenir, bilgi olarak listelenir
+    const perAd = new Set(ayar.personel.map(p => ykAd(p.tegsoft)));
+    const sonradan = s.kisiler.filter(k => !gorulen.has(ykAd(k.tegsoft)) && cmsSet.has(ykAd(k.tegsoft)));
+    sonradan.forEach(k => { beklenen.push(k); gorulen.add(ykAd(k.tegsoft)); });
+    const eksik = beklenen.filter(k => !cmsSet.has(ykAd(k.tegsoft)));
+    const fazla = cms.adlar.filter(a => { const k = ykAd(a), g = (ayar.adTasi && ayar.adTasi.get(k)) || k; return !gorulen.has(g) && !perAd.has(g); });
+    const kisi = k => `${ykEsc(k.ad)} <span class="soluk">(${ykEsc(k.vardiya || 'vardiya yok')}${k.login ? `, giriş ${ykEsc(String(k.login).slice(0, 5))}` : ''})</span>`;
+    const liste = (baslik, ogeler) => ogeler.length ? `<details style="margin:4px 0;font-size:13px;"><summary style="cursor:pointer;">${baslik} (${ogeler.length})</summary><div style="margin:4px 0 0 18px;">${ogeler.join('<br>')}</div></details>` : '';
+    const sorun = eksik.length || fazla.length;
+    el.innerHTML = `<div class="status ${sorun ? 'warn' : 'ok'}" style="margin:0;">${sorun ? '⚠' : '✓'} ${bugun} ${ykIki(d.getHours())}:${ykIki(d.getMinutes())} · Beklenen ${beklenen.length} · CMS ${cms.adlar.length}${cms.toplam != null && cms.toplam !== cms.adlar.length ? ` (ekranda Toplam: ${cms.toplam})` : ''} · Eksik ${eksik.length}${fazla.length ? ` · Personel listesinde olmayan ${fazla.length}` : ''}${biten.length ? ` <span class="soluk">· vardiyası bittiği için düşülen ${biten.length}</span>` : ''}</div>` +
+      liste('⚠ Vardiyası sürüyor ama CMS\'te yok', eksik.map(kisi)) +
+      liste('⚠ CMS\'te var ama Personel Listesi\'nde yok', fazla.map(a => ykEsc(a))) +
+      liste('Yoklamadan sonra giriş yapanlar', sonradan.map(kisi)) +
+      liste('Vardiyası bittiği için düşülenler', biten.map(kisi));
+  } catch(err){ el.innerHTML = `<div class="status err">✗ ${ykEsc(err.message)}</div>`; }
   finally { btn.disabled = false; }
 });
 

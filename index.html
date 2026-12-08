@@ -5519,6 +5519,7 @@ document.getElementById('ykLoginDosya').addEventListener('change', async e => {
       rows.push(v);
     });
     ykLogin = ykLoginOku(rows);
+    ykCmsOnbellek = null;
     const enCok = [...ykLogin.tarihler.entries()].sort((a, b) => b[1] - a[1])[0];
     ykLogin.anaTarih = enCok ? enCok[0] : '';   // dosya yalnız kendi günü için kullanılır
     if (enCok) document.getElementById('ykTarih').value = ykTarihToIso(enCok[0]);
@@ -5773,6 +5774,7 @@ async function ykManuelKaydet(){
   });
   const yeni = [...birlesik.values()];
   await ykGunSatirlariniYaz(YK_TAB.manuel, t, yeni, 6);
+  if (t === ykTarih(new Date())) ykCmsOnbellek = null;
   // Ekrandaki durum tablodakiyle eşitlenir (başkasının girdiği sebepler de görünür)
   ykManuel = new Map(yeni.map(r => [r[1], { sebep: String(r[2]), grup: String(r[3] || '') }])); ykManuelDegisen = new Set();
   return yeni.length;
@@ -6297,6 +6299,8 @@ function ykCmsAyristir(metin){
   const t = String(metin || '').match(/Toplam:\s*(\d+)/);
   return { adlar, toplam: t ? Number(t[1]) : null };
 }
+// Bugünün yoklaması hafızada tutulur; yeni Detaylı Durum yüklenince ya da bugünün sebepleri kaydedilince yenilenir
+let ykCmsOnbellek = null;
 // Yapıştırınca kutudaki eski metin silinir, yalnız yeni yapıştırılan kalır ve kontrol kendiliğinden çalışır
 document.getElementById('ykCmsMetin').addEventListener('paste', e => {
   const t = (e.clipboardData || window.clipboardData).getData('text');
@@ -6309,12 +6313,17 @@ document.getElementById('ykCmsBtn').addEventListener('click', async () => {
   const el = document.getElementById('ykCmsSonuc'), btn = document.getElementById('ykCmsBtn');
   const cms = ykCmsAyristir(document.getElementById('ykCmsMetin').value);
   if (!cms.adlar.length){ el.innerHTML = '<div class="status err">✗ Metinde personel bulunamadı. CMS ekranında Ctrl+A ile seçip kopyaladığından emin ol.</div>'; return; }
-  btn.disabled = true; el.innerHTML = '<div class="status">Bugünün yoklaması hesaplanıyor…</div>';
+  btn.disabled = true;
   try {
+    // Her zaman bugünün yoklaması (ekrandaki gün ve tarih filtreleri önemsiz); bir kez hesaplanır, sonraki kontrollerde hafızadan
     const bugun = ykTarih(new Date());
-    const r = await ykAralikHesapla(bugun, bugun, null);
-    if (!r.gunler.length){ el.innerHTML = '<div class="status err">✗ Bugün için giriş kaydı yok. Önce bugünün Detaylı Durum dosyasını yükle.</div>'; return; }
-    const s = r.gunler[0].s, ayar = r.ayar;
+    if (!ykCmsOnbellek || ykCmsOnbellek.tarih !== bugun){
+      el.innerHTML = '<div class="status">Bugünün yoklaması hesaplanıyor (yalnız ilk kontrolde)…</div>';
+      const r = await ykAralikHesapla(bugun, bugun, null);
+      if (!r.gunler.length){ el.innerHTML = '<div class="status err">✗ Bugün için giriş kaydı yok. Önce bugünün Detaylı Durum dosyasını yükle.</div>'; return; }
+      ykCmsOnbellek = { tarih: bugun, s: r.gunler[0].s, ayar: r.ayar };
+    }
+    const s = ykCmsOnbellek.s, ayar = ykCmsOnbellek.ayar;
     const d = new Date(), simdi = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
     const cmsSet = new Set(cms.adlar.map(a => { const k = ykAd(a); return (ayar.adTasi && ayar.adTasi.get(k)) || k; }));
     const beklenen = [], biten = [], gorulen = new Set();

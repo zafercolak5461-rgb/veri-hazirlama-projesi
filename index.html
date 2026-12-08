@@ -196,6 +196,7 @@
   table.yk-sl th.gun, table.yk-sl td.gun{ padding:3px 2px; min-width:30px; text-align:center; }
   table.yk-sl td.gun{ font-weight:600; color:#000; }
   table.yk-sl th.hs{ color:var(--dim); }
+  table.yk-sl tr.tl-ayrac td{ border-top:2px solid #6B7280; }
   .yk-sekme{ background:var(--panel2); border:1px solid var(--line); color:var(--dim); padding:7px 14px; border-radius:8px; font-size:13px; cursor:pointer; }
   .gv-dosyalar{ display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
   .gv-dosya{ display:flex; align-items:center; gap:8px; border:1px dashed var(--line); border-radius:8px; padding:6px 10px; font-size:12.5px; color:var(--dim); }
@@ -6197,7 +6198,8 @@ function ykSlSatirlar(){
     if (!m.has(x.sicil)) m.set(x.sicil, { sicil: x.sicil, ad: x.ad.toLocaleUpperCase('tr-TR'), takim: x.takim.toLocaleUpperCase('tr-TR'), gun: new Map() });
     m.get(x.sicil).gun.set(x.t, x.sebep);
   });
-  return [...m.values()].sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
+  // Önce takım lideri A→Z, sonra liderin personeli A→Z
+  return [...m.values()].sort((a, b) => a.takim.localeCompare(b.takim, 'tr') || a.ad.localeCompare(b.ad, 'tr'));
 }
 const ykHaftaSonu = t => { const x = t.match(/^(\d{2})\.(\d{2})\.(\d{4})$/), g = new Date(+x[3], +x[2] - 1, +x[1]).getDay(); return g === 0 || g === 6; };
 function ykSlCiz(){
@@ -6212,7 +6214,7 @@ function ykSlCiz(){
   document.getElementById('ykSlTablo').innerHTML = !l.length ? '<tr><td class="soluk">Seçime uyan kayıt yok.</td></tr>' :
     '<tr><th>Sicil</th><th>Ad Soyad</th><th>Takım Lideri</th><th class="sayi">Toplam</th>' +
     gunler.map(t => `<th class="gun${ykHaftaSonu(t) ? ' hs' : ''}" title="${t}">${t.slice(0, 2)}</th>`).join('') + '</tr>' +
-    l.map(x => `<tr><td>${x.sicil}</td><td>${ykEsc(x.ad)}</td><td>${ykEsc(x.takim)}</td><td class="sayi">${x.gun.size}</td>` +
+    l.map((x, i) => `<tr${i && x.takim !== l[i - 1].takim ? ' class="tl-ayrac"' : ''}><td>${x.sicil}</td><td>${ykEsc(x.ad)}</td><td>${ykEsc(x.takim)}</td><td class="sayi">${x.gun.size}</td>` +
       gunler.map(t => { const sb = x.gun.get(t); if (!sb) return '<td class="gun"></td>'; const g = ykSebepGorunum(ykAyar, sb); return `<td class="gun" style="background:${g.renk};" title="${t} · ${ykEsc(sb)}">${ykEsc(g.kod)}</td>`; }).join('') + '</tr>').join('');
 }
 document.getElementById('ykSlExcelBtn').addEventListener('click', async () => {
@@ -6227,8 +6229,9 @@ document.getElementById('ykSlExcelBtn').addEventListener('click', async () => {
   const b1 = ws.getCell(1, 1); b1.value = `RAPOR / İZİN LİSTESİ ${ykSl.bas} – ${ykSl.son}`;
   b1.font = { name:'Calibri', size:12, bold:true }; b1.alignment = { horizontal:'center', vertical:'middle' };
   bas.forEach((h, i) => { const c = ws.getCell(2, i + 1); c.value = h; c.font = { name:'Calibri', size:11, bold:true }; c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:'FF00B0F0' } }; c.border = kenar; c.alignment = { horizontal:'center', vertical:'middle' }; });
+  const kalin = { style:'medium', color:{ argb:'FF000000' } };
   l.forEach((x, j) => {
-    const r = 3 + j;
+    const r = 3 + j, ayrac = j && x.takim !== l[j - 1].takim;
     [Number(x.sicil) || x.sicil, x.ad, x.takim].forEach((v, i) => { const c = ws.getCell(r, i + 1); c.value = v; c.font = { name:'Calibri', size:11 }; c.border = kenar; c.alignment = { horizontal: i === 0 ? 'center' : 'left', vertical:'middle' }; });
     // Toplam: satırdaki dolu gün hücreleri (formül)
     const ilk = ws.getColumn(5).letter, son = ws.getColumn(4 + gunler.length).letter;
@@ -6238,6 +6241,7 @@ document.getElementById('ykSlExcelBtn').addEventListener('click', async () => {
       c.border = kenar; c.alignment = { horizontal:'center', vertical:'middle' }; c.font = { name:'Calibri', size:10, bold:true, color:{ argb:'FF000000' } };
       if (sb){ const g = ykSebepGorunum(ykAyar, sb); c.value = g.kod; c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb: argb(g.renk) } }; c.note = sb; }
     });
+    if (ayrac) for (let i = 1; i <= 4 + gunler.length; i++){ const c = ws.getCell(r, i); c.border = Object.assign({}, c.border, { top: kalin }); }
   });
   [8, 26, 18, 7].concat(gunler.map(() => 5.5)).forEach((w, i) => ws.getColumn(i + 1).width = w);
   ykIndir(await wb.xlsx.writeBuffer(), `Rapor_Izin_Listesi_${ykSl.bas}-${ykSl.son}.xlsx`);

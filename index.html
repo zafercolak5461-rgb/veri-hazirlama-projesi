@@ -5372,6 +5372,23 @@ function ykGirisAyristir(rows, tarih){
   });
   return out;
 }
+// Günlük Veri'ye yüklenen (günü tamamlanmış) Detaylı Durum'un girişleri Yoklama GİRİŞ'e eklenir:
+// o gün kaydı olmayan kişiler eklenir, var olanların ilk giriş saatine dokunulmaz. → eklenen kişi adları
+async function ykGirisTamamla(tarih, giris){
+  const [rows] = await ykOku([`'${YK_TAB.giris}'!A1:F200000`]);
+  const mevcut = new Map();
+  (rows || []).slice(1).forEach(r => { if (r && ykTarih(r[0]) === tarih && r[1]) mevcut.set(ykAd(r[1]), r); });
+  if (!mevcut.size) return [];   // o gün Yoklama'ya hiç yüklenmemiş: Yoklama'nın kendi günü değil, dokunulmaz
+  const zaman = new Date().toLocaleString('tr-TR'), eklenen = [];
+  giris.forEach((g, ad) => {
+    if (!g.ilk) return;
+    const r = mevcut.get(ad);
+    if (r && ykSaat(r[2])) return;
+    mevcut.set(ad, [tarih, ad, g.ilk, g.tarihsiz ? 'EVET' : '', g.gece || '', zaman]); eklenen.push(ad);
+  });
+  if (eklenen.length) await ykGunSatirlariniYaz(YK_TAB.giris, tarih, [...mevcut.values()].map(r => [tarih, r[1], r[2] || '', r[3] || '', r[4] || '', r[5] || '']), 6);
+  return eklenen;
+}
 async function ykGirisKaydet(tarih, giris){
   const zaman = new Date().toLocaleString('tr-TR');
   const yeni = [...giris.entries()].map(([ad, g]) => [tarih, ad, g.ilk || '', g.tarihsiz ? 'EVET' : '', g.gece || '', zaman]);
@@ -5509,6 +5526,20 @@ function ykGuneGit(t){ if (!t) return; document.getElementById('ykTarih').value 
 document.getElementById('ykGunGeri').addEventListener('click', () => { const t = ykSonuc && ykSonuc.tarih; ykGuneGit(ykGirisGunleri.filter(g => ykSira(g) < ykSira(t)).pop()); });
 document.getElementById('ykGunIleri').addEventListener('click', () => { const t = ykSonuc && ykSonuc.tarih; ykGuneGit(ykGirisGunleri.find(g => ykSira(g) > ykSira(t))); });
 document.getElementById('ykGunSec').addEventListener('change', e => ykGuneGit(ykIsoToTarih(e.target.value)));
+// Uyarı alanı açılır kapanır (varsayılan kapalı, durum hatırlanır); uzun ad listeleri ayrıca tıklayınca açılır
+function ykUyariCiz(uyarilar){
+  const el = document.getElementById('ykUyari');
+  if (!uyarilar.length){ el.innerHTML = ''; return; }
+  let acik = false; try { acik = localStorage.getItem('ykUyariAcik') === '1'; } catch (e){}
+  const satir = u => {
+    const m = u.match(/^(Personel listesinde olmayan \d+ Tegsoft girişi): (.*)$/s);
+    return m ? `<details style="margin:2px 0;"><summary style="cursor:pointer;">⚠ ${ykEsc(m[1])} <span class="soluk">(isimler için tıkla)</span></summary><div style="margin:4px 0 0 18px;">${ykEsc(m[2])}</div></details>`
+             : `<div style="margin:2px 0;">⚠ ${ykEsc(u)}</div>`;
+  };
+  el.innerHTML = `<div id="ykUyariBas" style="cursor:pointer;user-select:none;">${acik ? '▾' : '▸'} ⚠ ${uyarilar.length} uyarı${acik ? '' : ' <span class="soluk">— göstermek için tıkla</span>'}</div>` +
+    (acik ? `<div style="margin-top:4px;">${uyarilar.map(satir).join('')}</div>` : '');
+  document.getElementById('ykUyariBas').onclick = () => { try { localStorage.setItem('ykUyariAcik', acik ? '0' : '1'); } catch (e){} ykUyariCiz(uyarilar); };
+}
 function ykYenidenHesapla(){
   const g = ykGirdi;
   ykDurum('ykKayitDurum', '');
@@ -5522,7 +5553,7 @@ function ykSonucCiz(){
   document.getElementById('ykSonuc').style.display = 'block';
   document.getElementById('ykBaslik').textContent = `${s.tarih} Tarihli Vardiya Raporu`;
   ykGunOklari();
-  document.getElementById('ykUyari').textContent = s.uyarilar.map(u => '⚠ ' + u).join('\n');
+  ykUyariCiz(s.uyarilar);
   document.getElementById('ykOzetTablo').innerHTML =
     '<tr><th>Vardiya</th><th class="sayi">Planlanan</th><th class="sayi">Gerçekleşen</th><th class="sayi">Eksik</th><th class="sayi">Oran</th></tr>' +
     s.satirlar.map(r => `<tr><td>${ykEsc(ykVardiyaEtiket(r.ad))}</td><td class="sayi">${r.planlanan}</td><td class="sayi">${r.gerceklesen}</td><td class="sayi${r.eksik ? ' eksik' : ''}">${r.eksik}</td><td class="sayi">${ykYuzde(r.oran)}</td></tr>`).join('') +
@@ -6059,7 +6090,10 @@ async function ykAralikHesapla(bas, son, durumId){
     let planGun = null; for (const [, w] of plan.planlar){ if (w.has(t)){ planGun = w.get(t); break; } }
     const sn = ykHesapla(ayar, t, planGun, await ykDriveGun(t, onbellek), giris, ykManuelAyristir(manRows, t), elleGun(t));
     if (sn.sebepsiz && sn.sebepsiz.length) sebepsiz.push(`${t} (${sn.sebepsiz.length} kişi)`);
-    gunler.push({ t, s: sn });
+    // Girişlerin damgası: GİRİŞ'e sonradan giriş eklenirse değişir (aylık dosyadaki gün sayfası yenilenir)
+    const zg = (girRows || []).slice(1).filter(r => r && ykTarih(r[0]) === t);
+    const damga = `${zg.length}|${[...new Set(zg.map(r => String(r[5] || '')))].sort().join(',')}`;
+    gunler.push({ t, s: sn, damga });
   }
   return { ayar, gunler, atlanan, sebepsiz };
 }
@@ -6112,7 +6146,7 @@ document.getElementById('ykAralikExcelBtn').addEventListener('click', async () =
 
 // ---------- Aylık yoklama dosyaları (08.12.2026): klasör bir kez seçilir, her ay kendi dosyası ----------
 // Dosya adı: <AY> <YIL> YOKLAMA VERİLERİ.xlsx (ör. ARALIK 2026 YOKLAMA VERİLERİ.xlsx). Ayın dosyasında sayfası olmayan günler eklenir (var olanlara dokunulmaz), sayfalar tarih sırasında.
-const YK_KLASOR_ANAHTAR = 'yk:klasor';
+const YK_KLASOR_ANAHTAR = 'yk:klasor', YK_AY_KAYIT = '_YOKLAMA';
 const ykAyDosyaAdi = t => { const m = t.match(/^\d{2}\.(\d{2})\.(\d{4})$/); return `${YK_AYLAR[+m[1] - 1]} ${m[2]} YOKLAMA VERİLERİ.xlsx`; };
 async function ykKlasorBilgiYaz(){ const h = await gvHedefOku(YK_KLASOR_ANAHTAR); document.getElementById('ykKlasorBilgi').textContent = h ? `Klasör: ${h.name}` : 'Klasör seçilmedi'; }
 ykKlasorBilgiYaz();
@@ -6141,9 +6175,20 @@ document.getElementById('ykKlasoreEkleBtn').addEventListener('click', async () =
       try { const fh = await klasor.getFileHandle(ad); await wb.xlsx.load(await (await fh.getFile()).arrayBuffer()); vardi = true; }
       catch(e){ if (e.name !== 'NotFoundError') throw new Error(`${ad} okunamadı: ${e.message}`); }
       wb.creator = wb.creator || ykKaydeden() || 'Veri Hazırlama'; wb.lastModifiedBy = ykKaydeden() || 'Veri Hazırlama';
-      const eklenen = [], bulunan = [];
-      gunler.forEach(g => { if (wb.getWorksheet(g.t)) bulunan.push(g.t); else { ykExcelSayfa(wb, g.s, g.t); eklenen.push(g.t); } });
-      if (!eklenen.length){ satirlar.push(`${ad}: eklenecek gün yok (${bulunan.length} gün zaten var)`); continue; }
+      // Gizli _YOKLAMA sayfası: her günün yazıldığı andaki giriş damgası. Damga değiştiyse (sonradan giriş eklendiyse) gün yenilenir.
+      let kay = wb.getWorksheet(YK_AY_KAYIT);
+      if (!kay){ kay = wb.addWorksheet(YK_AY_KAYIT); kay.state = 'veryHidden'; kay.getRow(1).values = ['Tarih', 'Damga']; }
+      const damgalar = new Map(); kay.eachRow((r, i) => { if (i > 1 && r.getCell(1).value) damgalar.set(String(r.getCell(1).value), String(r.getCell(2).value || '')); });
+      const eklenen = [], bulunan = [], yenilenen = [];
+      gunler.forEach(g => {
+        const ws = wb.getWorksheet(g.t);
+        if (ws && damgalar.get(g.t) === g.damga){ bulunan.push(g.t); return; }
+        if (ws){ wb.removeWorksheet(ws.id); yenilenen.push(g.t); } else eklenen.push(g.t);
+        ykExcelSayfa(wb, g.s, g.t); damgalar.set(g.t, g.damga);
+      });
+      if (!eklenen.length && !yenilenen.length){ satirlar.push(`${ad}: değişen gün yok (${bulunan.length} gün güncel)`); continue; }
+      kay.spliceRows(2, Math.max(0, kay.rowCount - 1));
+      [...damgalar.entries()].forEach(([t, d], i) => { kay.getRow(i + 2).values = [t, d]; });
       // Tarih adlı sayfalar tarih sırasında; diğer sayfalar (varsa) en sonda
       const sira = w => ykSira(ykTarih(w.name)) || 99999999;
       wb.worksheets.slice().sort((x, y) => sira(x) - sira(y)).forEach((w, i) => { w.orderNo = i; });
@@ -6151,7 +6196,7 @@ document.getElementById('ykKlasoreEkleBtn').addEventListener('click', async () =
       const fh = await klasor.getFileHandle(ad, { create:true });
       let w; try { w = await fh.createWritable(); } catch(e){ throw new Error(`${ad} yazılamadı; Excel'de açıksa kapatıp tekrar dene`); }
       await w.write(buf); await w.close();
-      satirlar.push(`${ad}${vardi ? '' : ' (yeni)'}: ${eklenen.length} gün eklendi${bulunan.length ? `, ${bulunan.length} gün zaten vardı` : ''}`);
+      satirlar.push(`${ad}${vardi ? '' : ' (yeni)'}: ` + [eklenen.length ? `${eklenen.length} gün eklendi` : '', yenilenen.length ? `${yenilenen.length} gün yenilendi (${yenilenen.map(t => t.slice(0, 5)).join(', ')})` : '', bulunan.length ? `${bulunan.length} gün güncel` : ''].filter(Boolean).join(', '));
     }
     const ek = ykAralikEk(r);
     if (!r.gunler.length) satirlar.push('Seçilen aralıkta giriş kaydı olan gün yok');
@@ -7987,6 +8032,14 @@ async function gvHazirla(){
       if (planKaynak === 'plan') sonuc.uyarilar.unshift(`${tarih} Drive VARDİYA'da yok: vardiyalar Haftalık Plan'dan alındı.`);
       if (!planGun) sonuc.uyarilar.unshift(`${tarih} için Drive VARDİYA ve Haftalık Plan yok: giriş saati günün ilk girişinden alındı (00:00 vardiyası kuralı uygulanamadı); HT/OFF kodları bilinmediği için gelmeyen listesi fazla olabilir.`);
       if (!sonuc.kisiler.some(k => !k.yok)) sonuc.uyarilar.unshift(`${tarih}: raporlarda bu güne ait veri yok.`);
+      // Sabah yoklamasında henüz giriş yapmamış olanların girişi Yoklama'ya eklenir (gün içinde girenler)
+      if (gvDosyalar.dd){
+        try {
+          const ddGiris = ykLoginOku(gvDosyalar.dd.rows).girisler.get(tarih);
+          const eklenen = ddGiris ? await ykGirisTamamla(tarih, ddGiris) : [];
+          if (eklenen.length) sonuc.uyarilar.push(`Yoklama'ya ${eklenen.length} kişinin gün içindeki girişi eklendi: ${eklenen.join(', ')}.`);
+        } catch(err){ sonuc.uyarilar.push(`Yoklama girişleri tamamlanamadı: ${err.message}`); }
+      }
       yeni.set(tarih, sonuc);
     }
     gvGunler = yeni; gvCokSec = new Set();

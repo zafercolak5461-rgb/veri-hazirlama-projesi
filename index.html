@@ -6856,7 +6856,7 @@ function gvHesapla(g){
     }
     sutunlar.forEach(s => hesapla(s, new Set()));
     if (geceFark) geceDuzeltme.push(`${p.ad} ${geceFark > 0 ? '+' : '−'}${gvSureYazi(Math.abs(geceFark))} (Staff ${gvSureYazi(geceStaff)})`);
-    kisiler.push({ sicil: p.sicil, ad: p.ad, tegsoft: p.tegsoft, grup: ayar.gorevGrup.get(ykAnahtar(p.gorev)) || '', takim: p.takim, degerler: deger });
+    kisiler.push({ sicil: p.sicil, ad: p.ad, tegsoft: p.tegsoft, grup: ayar.gorevGrup.get(ykAnahtar(p.gorev)) || '', takim: p.takim, degerler: deger, yarin00 });
   }
   formulHata.forEach(h => uyarilar.push(h));
   if (geceDuzeltme.length) uyarilar.push(`Gece vardiyası (Staff Detaylı Durum'dan, gece yarısından önceki ${geceDk} dk penceresiyle): ${geceDuzeltme.join(', ')}. Staffed formülünde {Detaylı Durum.Gece Vardiyası} kullanılıyorsa uygulanır.`);
@@ -7392,10 +7392,13 @@ function gvSnSaat(sn){ sn = Math.round(sn); return ykIki(Math.floor(sn / 3600)) 
 // Vardiya içinde sistemde olunmayan aralıklar (eşikten uzun): gün içi / vardiya başı / vardiya sonu
 function gvSistemDisiHesapla(sonuc, dosya){
   const otr = gvOturumlar(dosya, sonuc.tarih), esik = (gvStil.sdEsik || 30) * 60;
+  const geceSn = (gvStil.gecePencere == null ? 60 : gvStil.gecePencere) * 60;
   const hm = sn => ykIki(Math.floor(sn / 3600) % 24) + ':' + ykIki(Math.floor(sn % 3600 / 60));
   sonuc.kisiler.forEach(k => {
     k.sistemDisi = [];
-    const l0 = k.yok ? null : otr.get(ykAd(k.tegsoft));
+    let l0 = k.yok ? null : otr.get(ykAd(k.tegsoft));
+    // Ertesi gün 00:00 vardiyası varsa gece yarısından önceki pencerede açılan oturum ertesi güne aittir (Staffed'daki gece kuralı)
+    if (l0 && k.yarin00 && geceSn > 0) l0 = l0.filter(o => o[0] < 86400 - geceSn);
     k.sonCikis = l0 && l0.length ? gvSnSaat(l0[l0.length - 1][1]) : '';   // günün son oturum bitişi (gece yarısını geçen 24:00:00)
     const l = k.calisanSebep ? null : l0; if (!l || !l.length) return;
     const vs = gvVardiyaBasSure(k.vardiya);

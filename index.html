@@ -5363,6 +5363,7 @@ document.getElementById('ykLoginDosya').addEventListener('change', async e => {
     });
     ykLogin = ykLoginOku(rows);
     const enCok = [...ykLogin.tarihler.entries()].sort((a, b) => b[1] - a[1])[0];
+    ykLogin.anaTarih = enCok ? enCok[0] : '';   // dosya yalnız kendi günü için kullanılır
     if (enCok) document.getElementById('ykTarih').value = ykTarihToIso(enCok[0]);
     const kisi = enCok ? [...ykLogin.girisler.get(enCok[0]).values()].filter(g => g.ilk).length : 0;
     let bilgi = `${f.name} · ${enCok ? enCok[0] : '?'} · ${kisi} kişi giriş yapmış`;
@@ -5387,8 +5388,9 @@ async function ykGunlukHesapla(){
   try {
     const [ayar, plan, driveGun, [manRows, gecRows, girRows]] = await Promise.all([ykAyarYukle(), ykPlanlariOku(), ykDriveGun(tarih),
       ykOku([`'${YK_TAB.manuel}'!A1:F100000`, `'${YK_TAB.gec}'!A1:K100000`, `'${YK_TAB.giris}'!A1:F200000`])]);
-    // Girişler: bu oturumda yüklenen dosyada o gün varsa oradan, yoksa GİRİŞ sekmesinden.
-    const dosyadan = ykLogin && ykLogin.girisler.get(tarih);
+    // Girişler: seçilen gün yüklenen dosyanın kendi günüyse dosyadan, değilse GİRİŞ sekmesinden.
+    // (Dosyada önceki günün gece oturumları gibi başka günlere ait birkaç satır olabilir; onlarla başka gün hesaplanmaz.)
+    const dosyadan = ykLogin && ykLogin.anaTarih === tarih ? ykLogin.girisler.get(tarih) : null;
     const tablodan = ykGirisAyristir(girRows, tarih);
     const dosyaVar = dosyadan && [...dosyadan.values()].some(g => g.ilk);
     const giris = dosyaVar ? dosyadan : tablodan;

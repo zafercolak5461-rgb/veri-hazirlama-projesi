@@ -465,6 +465,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           </div>
           <div id="ykGunlukDurum" class="status"></div>
           <div class="row" style="margin-top:12px;">
+            <label title="Ay seçince Tarih ayın 1'ine, Bitiş ayın son gününe (içinde bulunulan ayda bugüne) gelir">Ay: <select id="ykAySec"><option value="">—</option></select> <select id="ykYilSec"></select></label>
             <label title="Başlangıç yukarıdaki Tarih'tir. Her gün ayrı sayfa olur; girişler kayıtlı GİRİŞ sekmesinden, vardiya ve sebepler Drive VARDİYA'nın bugünkü halinden alınır.">Bitiş: <input type="date" id="ykTarih2"></label>
             <button class="btn" id="ykAralikExcelBtn">⬇ Tarih Aralığını Excel'e Aktar</button>
             <span class="hint" style="margin:0;">Tarih → Bitiş arasındaki her gün ayrı sayfa</span>
@@ -6013,6 +6014,20 @@ async function ykAralikHesapla(bas, son, durumId){
   }
   return { ayar, gunler, atlanan, sebepsiz };
 }
+// Ay / Yıl seçici: Tarih → ayın 1'i, Bitiş → ayın son günü (içinde bulunulan ayda bugün)
+(function(){
+  const ay = document.getElementById('ykAySec'), yil = document.getElementById('ykYilSec'), bugun = new Date();
+  ay.innerHTML = '<option value="">—</option>' + YK_AYLAR.map((a, i) => `<option value="${i + 1}">${a.charAt(0) + a.slice(1).toLocaleLowerCase('tr-TR')}</option>`).join('');
+  for (let y = bugun.getFullYear(); y >= 2026; y--) yil.insertAdjacentHTML('beforeend', `<option>${y}</option>`);
+  const uygula = () => {
+    const a = Number(ay.value), y = Number(yil.value); if (!a || !y) return;
+    const iki = n => String(n).padStart(2, '0'), sonGun = new Date(y, a, 0).getDate();
+    const buAy = y === bugun.getFullYear() && a === bugun.getMonth() + 1;
+    document.getElementById('ykTarih').value = `${y}-${iki(a)}-01`;
+    document.getElementById('ykTarih2').value = `${y}-${iki(a)}-${iki(buAy ? bugun.getDate() : sonGun)}`;
+  };
+  ay.addEventListener('change', uygula); yil.addEventListener('change', uygula);
+})();
 const ykAralikTarihleri = () => [ykIsoToTarih(document.getElementById('ykTarih').value), ykIsoToTarih(document.getElementById('ykTarih2').value)];
 function ykAralikEk(r){
   const ek = [];

@@ -522,7 +522,12 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           </div>
           <div class="card">
             <div class="row" style="justify-content:space-between;">
-              <h2 id="ykBaslik" style="margin:0;">Tarihli Vardiya Raporu</h2>
+              <div class="row" style="gap:8px;">
+                <h2 id="ykBaslik" style="margin:0;">Tarihli Vardiya Raporu</h2>
+                <button class="btn y-btn" id="ykGunGeri" title="Önceki gün (giriş kaydı olan)">◀</button>
+                <input type="date" id="ykGunSec" title="Gün seç">
+                <button class="btn y-btn" id="ykGunIleri" title="Sonraki gün (giriş kaydı olan)">▶</button>
+              </div>
               <div class="row">
                 <button class="btn" id="ykKopyalaBtn">📋 Maile Kopyala</button>
                 <button class="btn" id="ykExcelBtn">⬇ Excel'e Aktar</button>
@@ -5463,6 +5468,8 @@ async function ykGunlukHesapla(){
     // (Dosyada önceki günün gece oturumları gibi başka günlere ait birkaç satır olabilir; onlarla başka gün hesaplanmaz.)
     const dosyadan = ykLogin && ykLogin.anaTarih === tarih ? ykLogin.girisler.get(tarih) : null;
     const tablodan = ykGirisAyristir(girRows, tarih);
+    // Gün okları için giriş kaydı olan günler (GİRİŞ sekmesi + yüklü dosyanın günü)
+    ykGirisGunleri = [...new Set((girRows || []).slice(1).map(r => r && ykTarih(r[0])).filter(Boolean).concat(ykLogin && ykLogin.anaTarih ? [ykLogin.anaTarih] : []))].sort((a, b) => ykSira(a) - ykSira(b));
     const dosyaVar = dosyadan && [...dosyadan.values()].some(g => g.ilk);
     const giris = dosyaVar ? dosyadan : tablodan;
     if (![...giris.values()].some(g => g.ilk)){
@@ -5490,6 +5497,18 @@ async function ykGunlukHesapla(){
     ykYenidenHesapla();
   } catch(err){ ykDurum('ykGunlukDurum', '✗ ' + err.message, 'err'); }
 }
+// Sonuç başlığındaki gün seçici ve oklar: seçilen gün hemen hazırlanır; oklar giriş kaydı olmayan günleri atlar
+let ykGirisGunleri = [];
+function ykGunOklari(){
+  const t = ykSonuc && ykSonuc.tarih; if (!t) return;
+  document.getElementById('ykGunSec').value = ykTarihToIso(t);
+  document.getElementById('ykGunGeri').disabled = !ykGirisGunleri.some(g => ykSira(g) < ykSira(t));
+  document.getElementById('ykGunIleri').disabled = !ykGirisGunleri.some(g => ykSira(g) > ykSira(t));
+}
+function ykGuneGit(t){ if (!t) return; document.getElementById('ykTarih').value = ykTarihToIso(t); ykGunlukHesapla(); }
+document.getElementById('ykGunGeri').addEventListener('click', () => { const t = ykSonuc && ykSonuc.tarih; ykGuneGit(ykGirisGunleri.filter(g => ykSira(g) < ykSira(t)).pop()); });
+document.getElementById('ykGunIleri').addEventListener('click', () => { const t = ykSonuc && ykSonuc.tarih; ykGuneGit(ykGirisGunleri.find(g => ykSira(g) > ykSira(t))); });
+document.getElementById('ykGunSec').addEventListener('change', e => ykGuneGit(ykIsoToTarih(e.target.value)));
 function ykYenidenHesapla(){
   const g = ykGirdi;
   ykDurum('ykKayitDurum', '');
@@ -5502,6 +5521,7 @@ function ykSonucCiz(){
   const s = ykSonuc;
   document.getElementById('ykSonuc').style.display = 'block';
   document.getElementById('ykBaslik').textContent = `${s.tarih} Tarihli Vardiya Raporu`;
+  ykGunOklari();
   document.getElementById('ykUyari').textContent = s.uyarilar.map(u => '⚠ ' + u).join('\n');
   document.getElementById('ykOzetTablo').innerHTML =
     '<tr><th>Vardiya</th><th class="sayi">Planlanan</th><th class="sayi">Gerçekleşen</th><th class="sayi">Eksik</th><th class="sayi">Oran</th></tr>' +

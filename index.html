@@ -494,7 +494,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           <div id="ykCmsGovde" style="display:none;margin-top:8px;">
             <div class="hint" style="margin-bottom:6px;">CMS ekranında Ctrl+A ile hepsini seçip kopyala, buraya yapıştır. Bugün giriş yapmış ve vardiyası şu an süren personel, CMS'teki listeyle karşılaştırılır.</div>
             <textarea id="ykCmsMetin" rows="3" style="width:100%;font-size:12px;" placeholder="CMS ekranını buraya yapıştır…"></textarea>
-            <div class="row" style="margin-top:6px;"><button class="btn primary" id="ykCmsBtn">▶ Kontrol Et</button></div>
+            <div class="row" style="margin-top:6px;"><button class="btn primary" id="ykCmsBtn" title="Son yapıştırılan CMS metnini yeniden kontrol eder">▶ Kontrol Et</button><span id="ykCmsBilgi" class="hint" style="margin:0;"></span></div>
             <div id="ykCmsSonuc" style="margin-top:6px;"></div>
           </div>
         </div>
@@ -6303,16 +6303,23 @@ function ykCmsAyristir(metin){
 // Bugünün yoklaması hafızada tutulur; yeni Detaylı Durum yüklenince ya da bugünün sebepleri kaydedilince yenilenir
 let ykCmsOnbellek = null;
 // Yapıştırınca kutudaki eski metin silinir, yalnız yeni yapıştırılan kalır ve kontrol kendiliğinden çalışır
+// Yapıştırılan metin kutuda gösterilmez: yalnız son yapıştırma hafızada tutulur, kutu boş kalır
+let ykCmsSonMetin = '';
 document.getElementById('ykCmsMetin').addEventListener('paste', e => {
   const t = (e.clipboardData || window.clipboardData).getData('text');
-  if (!t) return;
   e.preventDefault();
-  e.target.value = t;
+  e.target.value = '';
+  if (!t) return;
+  ykCmsSonMetin = t;
+  const d = new Date();
+  document.getElementById('ykCmsBilgi').textContent = `Son yapıştırma: ${ykIki(d.getHours())}:${ykIki(d.getMinutes())} · ${ykCmsAyristir(t).adlar.length} kişi okundu`;
   document.getElementById('ykCmsBtn').click();
 });
+// Elle yazılan ya da sürüklenen metin de kutuda kalmaz
+document.getElementById('ykCmsMetin').addEventListener('input', e => { if (e.target.value){ ykCmsSonMetin = e.target.value; e.target.value = ''; document.getElementById('ykCmsBtn').click(); } });
 document.getElementById('ykCmsBtn').addEventListener('click', async () => {
   const el = document.getElementById('ykCmsSonuc'), btn = document.getElementById('ykCmsBtn');
-  const cms = ykCmsAyristir(document.getElementById('ykCmsMetin').value);
+  const cms = ykCmsAyristir(ykCmsSonMetin);
   if (!cms.adlar.length){ el.innerHTML = '<div class="status err">✗ Metinde personel bulunamadı. CMS ekranında Ctrl+A ile seçip kopyaladığından emin ol.</div>'; return; }
   btn.disabled = true;
   try {

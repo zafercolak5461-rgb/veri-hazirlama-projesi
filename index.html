@@ -4876,17 +4876,37 @@ function ykOzelDriveEsdeger(ozelListe, ozel, drive){
 function ykSutun(baslik, ad){ const a = ykAnahtar(ad); return (baslik || []).findIndex(h => ykAnahtar(h) === a); }
 
 // Sheets satırlarından ayar tabloları.
+const YK_ESKI_AD_BASLIK = 'Eski Tegsoft Adları';
+const YK_PERSONEL_BASLIK = ['Sicil', 'Tegsoft Adı', 'Ad Soyad', 'Görev', 'Özel Durum', 'Özel Durum Bitiş', 'Takım Lideri', YK_ESKI_AD_BASLIK];
+// Tegsoft adıyla tutulan bir Map'te eski adla gelen kayıtları güncel ada taşır (yeni Map döner; aynı kişinin iki adı da varsa
+// diziler birleştirilir, değilse güncel addaki kayıt esas alınır).
+function ykAdlariTasi(m, ayar){
+  if (!m || !ayar || !ayar.adTasi || !ayar.adTasi.size) return m;
+  const out = new Map(m);
+  ayar.adTasi.forEach((guncel, eski) => {
+    if (!out.has(eski)) return;
+    const e = out.get(eski), g = out.get(guncel);
+    out.set(guncel, g == null ? e : (Array.isArray(g) && Array.isArray(e) ? g.concat(e).sort((x, y) => x[0] - y[0]) : g));
+    out.delete(eski);
+  });
+  return out;
+}
 function ykAyarlariKur(personelRows, gorevRows, sebepRows, ozelRows, ayarRows){
   const bas = personelRows[0] || [];
   const c = { sicil: ykSutun(bas,'Sicil'), teg: ykSutun(bas,'Tegsoft Adı'), ad: ykSutun(bas,'Ad Soyad'), gorev: ykSutun(bas,'Görev'),
-              ozel: ykSutun(bas,'Özel Durum'), bitis: ykSutun(bas,'Özel Durum Bitiş'), takim: ykSutun(bas,'Takım Lideri') };
+              ozel: ykSutun(bas,'Özel Durum'), bitis: ykSutun(bas,'Özel Durum Bitiş'), takim: ykSutun(bas,'Takım Lideri'),
+              eski: ykSutun(bas, YK_ESKI_AD_BASLIK) };
   if (c.sicil < 0 || c.teg < 0) throw new Error('PERSONEL sekmesinde "Sicil" ve "Tegsoft Adı" başlıkları bulunamadı.');
   const temiz = v => String(v == null ? '' : v).replace(/ /g, ' ').trim();
   const al = (r, i) => i >= 0 ? temiz(r[i]) : '';
   const personel = personelRows.slice(1).map((r, i) => ({
     satir: i + 2, sicil: al(r, c.sicil), tegsoft: al(r, c.teg), ad: al(r, c.ad) || al(r, c.teg),
     gorev: al(r, c.gorev), ozel: al(r, c.ozel), bitis: ykTarih(al(r, c.bitis)), takim: al(r, c.takim),
+    eskiAdlar: al(r, c.eski).split(/[,;]/).map(x => x.trim()).filter(Boolean),
   })).filter(p => p.sicil);
+  // Eski Tegsoft adı → güncel Tegsoft adı (soyadı değişenler). Raporda eski adla gelen satır bu kişiye sayılır.
+  const adTasi = new Map();
+  personel.forEach(p => p.eskiAdlar.forEach(e => { const k = ykAd(e); if (k && k !== ykAd(p.tegsoft)) adTasi.set(k, ykAd(p.tegsoft)); }));
   const harita = rows => { const m = new Map(); (rows || []).slice(1).forEach(r => { if (r && temiz(r[0])) m.set(ykAnahtar(r[0]), temiz(r[1])); }); return m; };
   // SEBEPLER: Değer | Grup | Sayılacak Vardiya | Drive Karşılığı
   // Drive Karşılığı: elle girilen bu sebep Drive VARDİYA'da hangi adla görünür (virgülle birden çok). Eşleşirse uyarı çıkmaz, elle girilen ad gösterilir.
@@ -4915,7 +4935,7 @@ function ykAyarlariKur(personelRows, gorevRows, sebepRows, ozelRows, ayarRows){
   const cvy = ykSutun(ob, 'Vardiya Yok Saati'), codk = ykSutun(ob, 'Drive Karşılığı');
   const ozelListe = (ozelRows || []).slice(1).filter(r => r && temiz(r[0]))
     .map(r => ({ ad: temiz(r[0]), tur: temiz(r[1]), vySaat: cvy >= 0 ? ykVardiya(r[cvy]) : '', drive: codk >= 0 ? temiz(r[codk]) : '' }));
-  return {
+  return { adTasi,
     personel,
     gorevGrup: harita(gorevRows),         // GÖREV → Rapor Grubu (Asistan / SM / Uzman)
     sebepGrup: harita(sebepRows),         // kod → Grup (Rapor / Yıllık İzin / Diğer / Çalışmıyor)
@@ -5044,6 +5064,7 @@ function ykGecikmeSn(vardiya, login){
 //  planGun: Map(sicil→plandaki değer) ya da null (o hafta plan yok) · driveGun: Map(sicil→VARDİYA değeri) ya da null
 //  giris: Map(ykAd(Tegsoft adı)→{ilk, tarihsiz, gece}) · manuel: Map(sicil→{sebep, grup}) (panelden elle girilen)
 function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris){
+  giris = ykAdlariTasi(giris, ayar);
   manuel = manuel || new Map();
   elleGiris = elleGiris || new Map();
   const grupOf = v => ayar.sebepGrup.get(ykAnahtar(v)) || '';
@@ -5217,7 +5238,7 @@ async function ykGunSatirlariniYaz(sekme, tarih, yeni, sutun){
 }
 let ykAyar = null;
 async function ykAyarYukle(){
-  const [p, g, s, o, a] = await ykOku([`'${YK_TAB.personel}'!A1:G2000`, `'${YK_TAB.gorev}'!A1:B200`, `'${YK_TAB.sebep}'!A1:D500`, `'${YK_TAB.ozel}'!A1:D200`, `'${YK_TAB.ayar}'!A1:B100`]);
+  const [p, g, s, o, a] = await ykOku([`'${YK_TAB.personel}'!A1:H2000`, `'${YK_TAB.gorev}'!A1:B200`, `'${YK_TAB.sebep}'!A1:D500`, `'${YK_TAB.ozel}'!A1:D200`, `'${YK_TAB.ayar}'!A1:B100`]);
   ykAyar = ykAyarlariKur(p, g, s, o, a);
   return ykAyar;
 }
@@ -6369,6 +6390,11 @@ document.getElementById('ykPerKaydetBtn').addEventListener('click', async () => 
     if (liste.some(p => p.sicil === k.sicil && p.sicil !== eski)) throw new Error(`Sicil ${k.sicil} listede zaten var.`);
     if (liste.some(p => ykAd(p.tegsoft) === k.tegsoft && p.sicil !== eski && p.sicil !== k.sicil)) throw new Error(`"${k.tegsoft}" Tegsoft adı başka bir kişide kayıtlı.`);
     const yeni = liste.filter(p => p.sicil !== eski && p.sicil !== k.sicil);
+    // Eski Tegsoft adları korunur; Tegsoft adı değiştiyse önceki ad da listeye eklenir (geçmiş günlerin raporları eşleşsin)
+    const onceki = liste.find(p => p.sicil === (eski || k.sicil));
+    const adlar = onceki ? (onceki.eskiAdlar || []).slice() : [];
+    if (onceki && ykAd(onceki.tegsoft) !== ykAd(k.tegsoft)) adlar.push(onceki.tegsoft);
+    k.eskiAdlar = [...new Set(adlar)].filter(a => ykAd(a) !== ykAd(k.tegsoft));
     yeni.push(k);
     return yeni;
   }, eski ? `${k.ad} güncellendi.` : `${k.ad} eklendi.`, true);
@@ -6380,7 +6406,8 @@ async function ykPerYaz(degistir, mesaj, formuTemizle){
     await ykAyarYukle();
     const liste = degistir(ykAyar.personel.map(p => Object.assign({}, p)));
     liste.sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
-    await ykSekmeYaz(YK_TAB.personel, liste.map(p => [p.sicil, p.tegsoft, p.ad, p.gorev, p.ozel, p.bitis, p.takim || '']));
+    await ykBaslikYaz(YK_TAB.personel, YK_PERSONEL_BASLIK);
+    await ykSekmeYaz(YK_TAB.personel, liste.map(p => [p.sicil, p.tegsoft, p.ad, p.gorev, p.ozel, p.bitis, p.takim || '', (p.eskiAdlar || []).join(', ')]));
     await ykAyarYukle();
     ykPerFormSecenek();
     if (formuTemizle) ykPerTemizle();
@@ -6821,10 +6848,13 @@ function gvHesapla(g){
   const uyarilar = [];
   const dr = gvRaporOku(dosyalar.dr, tarih, g.aralik), mt = gvRaporOku(dosyalar.mt, tarih, g.aralik);
   const dd = dosyalar.dd ? ykLoginOku(dosyalar.dd.rows) : null;
-  const giris = dd ? (dd.girisler.get(tarih) || new Map()) : new Map();
-  const cikis = gvCikislar(dosyalar.dd, tarih);
-  const oturum = gvLoginOturumlari(dosyalar.dd), geceDk = g.gecePencere == null ? 60 : g.gecePencere;
+  let giris = dd ? (dd.girisler.get(tarih) || new Map()) : new Map();
+  let cikis = gvCikislar(dosyalar.dd, tarih);
+  let oturum = gvLoginOturumlari(dosyalar.dd), geceDk = g.gecePencere == null ? 60 : g.gecePencere;
   const geceDuzeltme = [], acikOturum = [];
+  // Soyadı değişenler: eski Tegsoft adıyla gelen satırlar güncel ada taşınır (Personel Listesi > Eski Tegsoft Adları)
+  dr.veri = ykAdlariTasi(dr.veri, ayar); mt.veri = ykAdlariTasi(mt.veri, ayar);
+  [[giris, v => giris = v], [cikis, v => cikis = v], [oturum, v => oturum = v]].forEach(([m, ata]) => ata(ykAdlariTasi(m, ayar)));
   GV_RAPORLAR.forEach(r => { if (!dosyalar[r.id]) uyarilar.push(`${r.ad} yüklenmedi; ondan gelen sütunlar boş.`); });
   if (dr.atlanan + mt.atlanan) uyarilar.push(`${g.aralik && g.aralik.size > 1 ? 'Seçilen aralık' : tarih} dışındaki tarihe ait ${dr.atlanan + mt.atlanan} satır alınmadı (önceki günden sarkan oturumlar).`);
   [...new Set(dr.cift.concat(mt.cift))].forEach(a => uyarilar.push(`${a} raporda aynı gün iki kez var; ilk satır alındı.`));
@@ -7450,7 +7480,7 @@ function gvOturumlar(dosya, tarih){
 function gvSnSaat(sn){ sn = Math.round(sn); return ykIki(Math.floor(sn / 3600)) + ':' + ykIki(Math.floor(sn % 3600 / 60)) + ':' + ykIki(sn % 60); }
 // Vardiya içinde sistemde olunmayan aralıklar (eşikten uzun): gün içi / vardiya başı / vardiya sonu
 function gvSistemDisiHesapla(sonuc, dosya){
-  const otr = gvOturumlar(dosya, sonuc.tarih), esik = (gvStil.sdEsik || 30) * 60;
+  const otr = ykAdlariTasi(gvOturumlar(dosya, sonuc.tarih), ykAyar), esik = (gvStil.sdEsik || 30) * 60;
   const geceSn = (gvStil.gecePencere == null ? 60 : gvStil.gecePencere) * 60;
   const hm = sn => ykIki(Math.floor(sn / 3600) % 24) + ':' + ykIki(Math.floor(sn % 3600 / 60));
   sonuc.kisiler.forEach(k => {

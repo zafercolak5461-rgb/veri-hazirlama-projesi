@@ -192,6 +192,10 @@
   .gv-gun-oge input{ pointer-events:none; margin:0; }
   .gv-gun-ayrac{ border-top:1px solid var(--line); margin:4px 0; }
   table.yk-sl{ width:auto; }
+  [data-ykms]{ display:inline-block; }
+  [data-ykms] .yk-ms-x{ display:none; position:absolute; right:24px; top:50%; transform:translateY(-50%); width:20px; height:20px; line-height:20px; text-align:center; border-radius:5px; background:#FDE2E2; color:#DC2626; font-size:12px; font-weight:700; cursor:pointer; z-index:2; }
+  [data-ykms].secili:hover .yk-ms-x{ display:block; }
+  [data-ykms].secili:hover .gv-gun-btn{ padding-right:52px; }
   table.yk-sl th, table.yk-sl td{ padding:3px 6px; font-size:12px; white-space:nowrap; }
   table.yk-sl th.gun, table.yk-sl td.gun{ padding:3px 2px; min-width:30px; text-align:center; }
   table.yk-sl td.gun{ font-weight:600; color:#000; }
@@ -461,22 +465,20 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <span id="ykLoginBilgi" class="hint" style="margin:0;"></span>
           </div>
           <div class="row" style="margin-top:12px;">
-            <label>Tarih: <input type="date" id="ykTarih"></label>
-            <button class="btn" id="ykBugunBtn" title="Tarih ve Bitiş bugüne gelir">Bugün</button>
-            <button class="btn primary" id="ykHesaplaBtn">▶ Yoklamayı Hazırla</button>
-          </div>
-          <div id="ykGunlukDurum" class="status"></div>
-          <div class="row" style="margin-top:12px;">
-            <label title="Ay seçince Tarih ayın 1'ine, Bitiş ayın son gününe (içinde bulunulan ayda bugüne) gelir">Ay: <select id="ykAySec"><option value="">—</option></select> <select id="ykYilSec"></select></label>
-            <label title="Başlangıç yukarıdaki Tarih'tir. Her gün ayrı sayfa olur; girişler kayıtlı GİRİŞ sekmesinden, vardiya ve sebepler Drive VARDİYA'nın bugünkü halinden alınır.">Bitiş: <input type="date" id="ykTarih2"></label>
-            <button class="btn" id="ykAralikExcelBtn">⬇ Tarih Aralığını Excel'e Aktar</button>
-            <span class="hint" style="margin:0;">Tarih → Bitiş arasındaki her gün ayrı sayfa</span>
+            <label>Başlangıç: <input type="date" id="ykTarih"></label>
+            <label title="Tarih aralığı işlemleri için (Excel, aylık dosya, Rapor / İzin Listesi)">Bitiş: <input type="date" id="ykTarih2"></label>
+            <button class="btn" id="ykBugunBtn" title="Başlangıç ve Bitiş bugüne gelir">Bugün</button>
+            <label title="Ay seçince Başlangıç ayın 1'ine, Bitiş ayın son gününe (içinde bulunulan ayda bugüne) gelir">Ay: <select id="ykAySec"><option value="">—</option></select></label>
+            <label>Yıl: <select id="ykYilSec"></select></label>
+            <button class="btn" id="ykAralikExcelBtn" title="Başlangıç → Bitiş arasındaki her gün ayrı sayfa; girişler kayıtlı GİRİŞ sekmesinden ve Günlük Veri arşivinden, vardiya ve sebepler Drive VARDİYA'dan">⬇ Tarih Aralığını Excel'e Aktar</button>
           </div>
           <div class="row" style="margin-top:8px;">
+            <button class="btn primary" id="ykHesaplaBtn" title="Başlangıç tarihindeki günün yoklamasını hazırlar">▶ Yoklamayı Hazırla</button>
             <button class="btn" id="ykKlasorSecBtn" title="Aylık yoklama dosyalarının tutulacağı klasör; bu bilgisayarda hatırlanır">📁 Klasör Seç</button>
-            <button class="btn ok" id="ykKlasoreEkleBtn" title="Tarih → Bitiş arasındaki günlerden ayın dosyasında olmayanlar eklenir; ayın dosyası yoksa oluşturulur">⬆ Aylık Dosyaya Ekle</button>
+            <button class="btn ok" id="ykKlasoreEkleBtn" title="Başlangıç → Bitiş arasındaki günler ayın dosyasına eklenir (sonradan girişi tamamlanan günler yenilenir); ayın dosyası yoksa oluşturulur">⬆ Aylık Dosyaya Ekle</button>
             <span id="ykKlasorBilgi" class="hint" style="margin:0;"></span>
           </div>
+          <div id="ykGunlukDurum" class="status"></div>
           <div id="ykAralikDurum" class="status"></div>
         </div>
         <div class="card">
@@ -485,11 +487,11 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <span id="ykSlKapaliNot" style="font-size:12px;font-weight:400;color:var(--dim);">(kapalı — açmak için tıkla)</span>
           </h2>
           <div id="ykSlGovde" style="display:none;">
-          <div class="hint" style="margin-bottom:8px;">Yukarıdaki Tarih → Bitiş aralığındaki günler hesaplanır. Takım lideri, personel ve sebep seçerek kişileri takvim üzerinde günleriyle gösterir; bir seçicide hiçbir şey işaretli değilse hepsi alınır. Kısa kod ve renkler Yoklama Ayarları › Kodlar'dan gelir.</div>
+          <div class="hint" style="margin-bottom:8px;">Yukarıdaki Başlangıç → Bitiş aralığındaki günler hesaplanır. Takım lideri, personel ve sebep seçerek kişileri takvim üzerinde günleriyle gösterir; bir seçicide hiçbir şey işaretli değilse hepsi alınır. Kısa kod ve renkler Yoklama Ayarları › Kodlar'dan gelir.</div>
           <div class="row" style="gap:8px 14px;">
-            <span style="margin:0;font-size:13px;">Takım lideri <span class="gv-gun-dd" data-ykms="takim"><button type="button" class="gv-gun-btn"></button><div class="gv-gun-liste" hidden></div></span></span>
-            <span style="margin:0;font-size:13px;">Personel <span class="gv-gun-dd" data-ykms="personel"><button type="button" class="gv-gun-btn" style="min-width:200px;"></button><div class="gv-gun-liste" hidden></div></span></span>
-            <span style="margin:0;font-size:13px;">Sebep <span class="gv-gun-dd" data-ykms="sebep"><button type="button" class="gv-gun-btn"></button><div class="gv-gun-liste" hidden></div></span></span>
+            <span style="margin:0;font-size:13px;">Takım lideri <span class="gv-gun-dd" data-ykms="takim"><button type="button" class="gv-gun-btn"></button><span class="yk-ms-x" title="Seçimi kaldır">✕</span><div class="gv-gun-liste" hidden></div></span></span>
+            <span style="margin:0;font-size:13px;">Personel <span class="gv-gun-dd" data-ykms="personel"><button type="button" class="gv-gun-btn" style="min-width:200px;"></button><span class="yk-ms-x" title="Seçimi kaldır">✕</span><div class="gv-gun-liste" hidden></div></span></span>
+            <span style="margin:0;font-size:13px;">Sebep <span class="gv-gun-dd" data-ykms="sebep"><button type="button" class="gv-gun-btn"></button><span class="yk-ms-x" title="Seçimi kaldır">✕</span><div class="gv-gun-liste" hidden></div></span></span>
             <button class="btn primary" id="ykSlHazirlaBtn">▶ Listeyi Hazırla</button>
             <button class="btn" id="ykSlExcelBtn" disabled>⬇ Excel'e Aktar</button>
           </div>
@@ -6121,7 +6123,7 @@ function ykExcelSayfa(wb, s, sayfaAdi){
 // bugünkü halinden, elle sebep ve elle girişler kayıtlı sekmelerden. Girişi olmayan gün atlanır; sebebi olmayan kişi "SEBEP YOK" yazılır.
 // Tarih aralığındaki her günü hesaplar → { ayar, gunler:[{t, s}], atlanan, sebepsiz }
 async function ykAralikHesapla(bas, son, durumId){
-  if (!bas || !son) throw new Error('Başlangıç (Tarih) ve Bitiş tarihini seç.');
+  if (!bas || !son) throw new Error('Başlangıç ve Bitiş tarihini seç.');
   if (ykSira(son) < ykSira(bas)) throw new Error('Bitiş tarihi başlangıçtan önce olamaz.');
   const tarihler = []; for (let t = bas; ykSira(t) <= ykSira(son) && tarihler.length < 370; t = ykTarihEkle(t, 1)) tarihler.push(t);
   ykDurum(durumId, 'Personel, plan ve kayıtlar okunuyor…');
@@ -6290,6 +6292,7 @@ function ykMsCiz(ad){
   const o = ykMs[ad], kap = document.querySelector(`[data-ykms="${ad}"]`); if (!o || !kap) return;
   const btn = kap.querySelector('.gv-gun-btn'), lst = kap.querySelector('.gv-gun-liste');
   btn.textContent = !o.secili.size ? o.bosYazi : o.secili.size === 1 ? (o.ogeler.find(x => o.secili.has(x.v)) || {}).ad : `${o.secili.size} seçili`;
+  kap.classList.toggle('secili', o.secili.size > 0);
   const ara = (lst.querySelector('input[type=search]') || {}).value || '';
   const q = ykAnahtar(ara);
   lst.innerHTML = (o.ogeler.length > 12 ? `<input type="search" placeholder="ara…" value="${ykEsc(ara)}" style="width:100%;margin-bottom:4px;">` : '') +
@@ -6308,6 +6311,7 @@ document.querySelectorAll('[data-ykms]').forEach(kap => {
     ykMsCiz(ad); ykSlSecimDegisti(ad);
   });
   lst.addEventListener('input', e => { if (e.target.type === 'search') ykMsCiz(ad); });
+  kap.querySelector('.yk-ms-x').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); const o = ykMs[ad]; if (!o) return; o.secili.clear(); lst.hidden = true; ykMsCiz(ad); ykSlSecimDegisti(ad); });
 });
 document.addEventListener('click', e => { if (!e.target.closest('[data-ykms]')) document.querySelectorAll('[data-ykms] .gv-gun-liste').forEach(l => l.hidden = true); });
 // Seçicileri doldurur (sayfa açılınca; Listeyi Hazırla beklenmez)

@@ -8013,7 +8013,7 @@ async function gvExcelCokGun(gorunum, gunler, dosyaAdi){
   try { gunler.forEach(g => { gvSonuc = g; const k = gvKisiler(gorunum); if (k.length){ gvAylikIsle(wb, g.tarih, sut, k, gorunum); n++; } }); }
   finally { gvSonuc = eski; }
   if (!n) return 0;
-  gvVeriSonaAl(wb);
+  gvVeriBasaAl(wb);
   const buf = await wb.xlsx.writeBuffer();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -8137,7 +8137,7 @@ async function gvDosyayaYaz(h, etiket, gorunum, tk, gunler){
     const sut = gvGorSut(gorunum);
     let eklendi = 0, yenilendi = 0, kisi = 0;
     yazilacak.forEach(({ g, kisiler }) => { gvSonuc = g; const r = gvAylikIsle(wb, g.tarih, sut, kisiler, gorunum); r.yenilendi ? yenilendi++ : eklendi++; kisi += kisiler.length; });
-    gvVeriSonaAl(wb);
+    gvVeriBasaAl(wb);
     const b = await wb.xlsx.writeBuffer();
     let w;
     try { w = await h.createWritable(); }
@@ -8148,10 +8148,10 @@ async function gvDosyayaYaz(h, etiket, gorunum, tk, gunler){
   } catch(e){ return `✗ ${etiket}: ${e.message}`; }
   finally { gvSonuc = eski; }
 }
-// VERİ sayfası her zaman en sonda dursun (yeni dosyada gün sayfaları arasına girmesin)
-function gvVeriSonaAl(wb){
+// VERİ sayfası her zaman en solda (ilk sırada) dursun; gün sayfaları kendi sıralarıyla arkasından gelir
+function gvVeriBasaAl(wb){
   const ws = wb.worksheets, v = ws.find(w => ykAnahtar(w.name) === ykAnahtar(GV_VERI_SAYFA)); if (!v) return;
-  let n = 0; ws.filter(w => w !== v).forEach(w => { w.orderNo = n++; }); v.orderNo = n;
+  v.orderNo = 0; let n = 1; ws.filter(w => w !== v).forEach(w => { w.orderNo = n++; });
 }
 // Seçili günlerde görünen takım liderleri
 function gvTumTakimlar(gunler){ return [...new Set((gunler || [...gvGunler.values()]).flatMap(g => g.kisiler.map(k => k.takim)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr')); }

@@ -6297,6 +6297,14 @@ function ykCmsAyristir(metin){
   const t = String(metin || '').match(/Toplam:\s*(\d+)/);
   return { adlar, toplam: t ? Number(t[1]) : null };
 }
+// Yapıştırınca kutudaki eski metin silinir, yalnız yeni yapıştırılan kalır ve kontrol kendiliğinden çalışır
+document.getElementById('ykCmsMetin').addEventListener('paste', e => {
+  const t = (e.clipboardData || window.clipboardData).getData('text');
+  if (!t) return;
+  e.preventDefault();
+  e.target.value = t;
+  document.getElementById('ykCmsBtn').click();
+});
 document.getElementById('ykCmsBtn').addEventListener('click', async () => {
   const el = document.getElementById('ykCmsSonuc'), btn = document.getElementById('ykCmsBtn');
   const cms = ykCmsAyristir(document.getElementById('ykCmsMetin').value);

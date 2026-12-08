@@ -5389,6 +5389,48 @@ async function ykGirisTamamla(tarih, giris){
   if (eklenen.length) await ykGunSatirlariniYaz(YK_TAB.giris, tarih, [...mevcut.values()].map(r => [tarih, r[1], r[2] || '', r[3] || '', r[4] || '', r[5] || '']), 6);
   return eklenen;
 }
+// GÜNLÜK VERİ ARŞİVİ'nden günlerin girişleri → Map(tarih → Map(sicil → giriş saati)). Gelmedi=EVET ve boş Login Time alınmaz.
+// Sabah yoklamasında henüz giriş yapmamış (gün içinde giren) personeli Sicil ile tamamlamak için.
+async function ykArsivGirisler(tarihler){
+  const out = new Map(), id = (gvStil && gvStil.arsivId) || GV_STIL_VARSAYILAN.arsivId;
+  if (!id || !tarihler.length) return out;
+  const harf = n => { let h = ''; n++; while (n > 0){ const m = (n - 1) % 26; h = String.fromCharCode(65 + m) + h; n = Math.floor((n - 1) / 26); } return h; };
+  const istenen = new Set(tarihler);
+  for (const yil of [...new Set(tarihler.map(t => t.slice(6)))]){
+    try {
+      const bas = ((await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(`'${yil}'!1:1`)}`)).values || [[]])[0];
+      const ix = ad => bas.findIndex(h => ykAnahtar(h) === ykAnahtar(ad));
+      const cT = ix('Tarih'), cS = ix('Sicil'), cG = ix('Gelmedi'), cL = ix('Login Time') >= 0 ? ix('Login Time') : bas.findIndex(h => /LOGIN/.test(ykAnahtar(h)));
+      if (cT < 0 || cS < 0 || cL < 0) continue;
+      const kol = [cT, cS, cL].concat(cG >= 0 ? [cG] : []);
+      const q = kol.map(c => 'ranges=' + encodeURIComponent(`'${yil}'!${harf(c)}2:${harf(c)}200000`)).join('&');
+      const d = await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values:batchGet?${q}`);
+      const v = (d.valueRanges || []).map(x => x.values || []);
+      const n = Math.max(...v.map(x => x.length));
+      for (let i = 0; i < n; i++){
+        const t = ykTarih(String((v[0][i] || [])[0] || '')); if (!istenen.has(t)) continue;
+        const sc = String((v[1][i] || [])[0] || '').trim(), saat = ykSaat((v[2][i] || [])[0]);
+        if (!sc || !saat || (cG >= 0 && ykAnahtar((v[3][i] || [])[0]) === 'EVET')) continue;
+        if (!out.has(t)) out.set(t, new Map());
+        out.get(t).set(sc, saat);
+      }
+    } catch(err){ console.warn('Günlük Veri arşivi okunamadı:', err.message); }
+  }
+  return out;
+}
+// Girişi olmayan personelin girişini arşivden (Sicil ile) ekler → { giris: yeni Map, eklenen: [ad] }
+function ykGirisArsivle(giris, ayar, arsivGun){
+  if (!arsivGun || !arsivGun.size) return { giris, eklenen: [] };
+  const out = new Map(giris), eklenen = [];
+  ayar.personel.forEach(p => {
+    const saat = arsivGun.get(p.sicil); if (!saat) return;
+    const a = ykAd(p.tegsoft), g = out.get(a);
+    if (g && (g.ilk || g.gece === saat)) return;   // zaten var (00:00 vardiyasının önceki akşamki girişi de)
+    // Yalnız önceki geceden süren oturumu olan (gece) kişide gece bilgisi korunur; 00:00 vardiyası onu kullanır
+    out.set(a, { ilk: saat, tarihsiz: g ? g.tarihsiz : false, gece: (g && g.gece) || saat, arsiv: true }); eklenen.push(p.ad);
+  });
+  return { giris: out, eklenen };
+}
 async function ykGirisKaydet(tarih, giris){
   const zaman = new Date().toLocaleString('tr-TR');
   const yeni = [...giris.entries()].map(([ad, g]) => [tarih, ad, g.ilk || '', g.tarihsiz ? 'EVET' : '', g.gece || '', zaman]);
@@ -5488,7 +5530,10 @@ async function ykGunlukHesapla(){
     // Gün okları için giriş kaydı olan günler (GİRİŞ sekmesi + yüklü dosyanın günü)
     ykGirisGunleri = [...new Set((girRows || []).slice(1).map(r => r && ykTarih(r[0])).filter(Boolean).concat(ykLogin && ykLogin.anaTarih ? [ykLogin.anaTarih] : []))].sort((a, b) => ykSira(a) - ykSira(b));
     const dosyaVar = dosyadan && [...dosyadan.values()].some(g => g.ilk);
-    const giris = dosyaVar ? dosyadan : tablodan;
+    const girisHam = dosyaVar ? dosyadan : tablodan;
+    // Gün içinde girenler: Günlük Veri arşivinden (Sicil ile) tamamlanır
+    const arsivle = ykGirisArsivle(girisHam, ayar, (await ykArsivGirisler([tarih])).get(tarih));
+    const giris = arsivle.giris;
     if (![...giris.values()].some(g => g.ilk)){
       ykDurum('ykGunlukDurum', `${tarih} için giriş bilgisi yok. Bu günün Detaylı Durum dosyasını seç.`, 'err'); return;
     }
@@ -5510,6 +5555,7 @@ async function ykGunlukHesapla(){
     ykGecDurumlari = ykGecDurumAyristir(gecRows, tarih);
     ykElleGiris = await ykElleGirisOku(tarih);
     ykSebepEk = new Set();
+    if (arsivle.eklenen.length) planUyari.push(`Gün içinde giren ${arsivle.eklenen.length} kişinin girişi Günlük Veri arşivinden alındı: ${arsivle.eklenen.join(', ')}.`);
     ykGirdi = { ayar, tarih, planGun, driveGun, giris, planUyari };
     ykYenidenHesapla();
   } catch(err){ ykDurum('ykGunlukDurum', '✗ ' + err.message, 'err'); }
@@ -6081,18 +6127,21 @@ async function ykAralikHesapla(bas, son, durumId){
   const elleRows = adlar.includes(YK_TAB.elleGiris) ? (await ykOku([`'${YK_TAB.elleGiris}'!A1:F100000`]))[0] : [];
   const elleGun = t => { const out = new Map(); (elleRows || []).slice(1).forEach(r => { if (!r || ykTarih(r[0]) !== t) return; const sc = String(r[1] || '').trim(), saat = ykSaat(r[3]); if (sc && saat) out.set(sc, saat); }); return out; };
   const onbellek = {}, gunler = [], atlanan = [], sebepsiz = [];
+  ykDurum(durumId, 'Günlük Veri arşivi okunuyor…');
+  const arsiv = await ykArsivGirisler(tarihler);
   for (const t of tarihler){
     ykDurum(durumId, `${t} hesaplanıyor… (${gunler.length} gün hazır)`);
     const dosyadan = ykLogin && ykLogin.anaTarih === t ? ykLogin.girisler.get(t) : null;
     const dosyaVar = dosyadan && [...dosyadan.values()].some(g => g.ilk);
-    const giris = dosyaVar ? dosyadan : ykGirisAyristir(girRows, t);
-    if (![...giris.values()].some(g => g.ilk)){ atlanan.push(t); continue; }
+    const girisHam = dosyaVar ? dosyadan : ykGirisAyristir(girRows, t);
+    if (![...girisHam.values()].some(g => g.ilk)){ atlanan.push(t); continue; }
+    const arsivle = ykGirisArsivle(girisHam, ayar, arsiv.get(t)), giris = arsivle.giris;
     let planGun = null; for (const [, w] of plan.planlar){ if (w.has(t)){ planGun = w.get(t); break; } }
     const sn = ykHesapla(ayar, t, planGun, await ykDriveGun(t, onbellek), giris, ykManuelAyristir(manRows, t), elleGun(t));
     if (sn.sebepsiz && sn.sebepsiz.length) sebepsiz.push(`${t} (${sn.sebepsiz.length} kişi)`);
     // Girişlerin damgası: GİRİŞ'e sonradan giriş eklenirse değişir (aylık dosyadaki gün sayfası yenilenir)
     const zg = (girRows || []).slice(1).filter(r => r && ykTarih(r[0]) === t);
-    const damga = `${zg.length}|${[...new Set(zg.map(r => String(r[5] || '')))].sort().join(',')}`;
+    const damga = `${zg.length}|${[...new Set(zg.map(r => String(r[5] || '')))].sort().join(',')}|a${arsivle.eklenen.length}`;
     gunler.push({ t, s: sn, damga });
   }
   return { ayar, gunler, atlanan, sebepsiz };

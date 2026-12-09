@@ -5432,6 +5432,7 @@ async function ykGirisTamamla(tarih, giris){
 // Sabah yoklamasında henüz giriş yapmamış (gün içinde giren) personeli Sicil ile tamamlamak için.
 async function ykArsivGirisler(tarihler){
   const out = new Map(), id = (gvStil && gvStil.arsivId) || GV_STIL_VARSAYILAN.arsivId;
+  out.staff = new Map();   // tarih → Map(sicil → Staffed)
   if (!id || !tarihler.length) return out;
   const harf = n => { let h = ''; n++; while (n > 0){ const m = (n - 1) % 26; h = String.fromCharCode(65 + m) + h; n = Math.floor((n - 1) / 26); } return h; };
   const istenen = new Set(tarihler);
@@ -5440,8 +5441,9 @@ async function ykArsivGirisler(tarihler){
       const bas = ((await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(`'${yil}'!1:1`)}`)).values || [[]])[0];
       const ix = ad => bas.findIndex(h => ykAnahtar(h) === ykAnahtar(ad));
       const cT = ix('Tarih'), cS = ix('Sicil'), cG = ix('Gelmedi'), cL = ix('Login Time') >= 0 ? ix('Login Time') : bas.findIndex(h => /LOGIN/.test(ykAnahtar(h)));
+      const cSt = ix('Staffed');
       if (cT < 0 || cS < 0 || cL < 0) continue;
-      const kol = [cT, cS, cL].concat(cG >= 0 ? [cG] : []);
+      const kol = [cT, cS, cL, cG >= 0 ? cG : cT, cSt >= 0 ? cSt : cT];   // eksik sütunun yerine Tarih okunur, kullanılmaz
       const q = kol.map(c => 'ranges=' + encodeURIComponent(`'${yil}'!${harf(c)}2:${harf(c)}200000`)).join('&');
       const d = await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values:batchGet?${q}`);
       const v = (d.valueRanges || []).map(x => x.values || []);
@@ -5449,6 +5451,12 @@ async function ykArsivGirisler(tarihler){
       for (let i = 0; i < n; i++){
         const t = ykTarih(String((v[0][i] || [])[0] || '')); if (!istenen.has(t)) continue;
         const sc = String((v[1][i] || [])[0] || '').trim(), saat = ykSaat((v[2][i] || [])[0]);
+        // Staffed (Günlük Veri'deki süre): Yoklama Excel'inin Staff Süresi sütunu için
+        const st = cSt >= 0 ? String((v[4][i] || [])[0] || '').trim() : '';
+        // Arşivde saniye olarak durur (ör. 32482); "s:dd:ss" yazılmışsa o da okunur
+        const stm = st.match(/^(\d{1,3}):(\d{2})(?::(\d{2}))?$/);
+        const stSn = /^\d+(\.\d+)?$/.test(st) ? Math.round(Number(st)) : stm ? (+stm[1] * 3600 + +stm[2] * 60 + +(stm[3] || 0)) : null;
+        if (sc && stSn != null){ if (!out.staff.has(t)) out.staff.set(t, new Map()); out.staff.get(t).set(sc, stSn); }
         if (!sc || !saat || (cG >= 0 && ykAnahtar((v[3][i] || [])[0]) === 'EVET')) continue;
         if (!out.has(t)) out.set(t, new Map());
         out.get(t).set(sc, saat);
@@ -5576,7 +5584,8 @@ async function ykGunlukHesapla(){
     const dosyaVar = dosyadan && [...dosyadan.values()].some(g => g.ilk);
     const girisHam = dosyaVar ? dosyadan : tablodan;
     // Gün içinde girenler: Günlük Veri arşivinden (Sicil ile) tamamlanır
-    const arsivle = ykGirisArsivle(girisHam, ayar, (await ykArsivGirisler([tarih])).get(tarih), driveGun, ykManuelAyristir(manRows, tarih));
+    const arsivTum = await ykArsivGirisler([tarih]);
+    const arsivle = ykGirisArsivle(girisHam, ayar, arsivTum.get(tarih), driveGun, ykManuelAyristir(manRows, tarih));
     const giris = arsivle.giris;
     if (![...giris.values()].some(g => g.ilk)){
       ykDurum('ykGunlukDurum', `${tarih} için giriş bilgisi yok. Bu günün Detaylı Durum dosyasını seç.`, 'err'); return;
@@ -5600,7 +5609,7 @@ async function ykGunlukHesapla(){
     ykElleGiris = await ykElleGirisOku(tarih);
     ykSebepEk = new Set();
     if (arsivle.eklenen.length) planUyari.push(`Gün içinde giren ${arsivle.eklenen.length} kişinin girişi Günlük Veri arşivinden alındı: ${arsivle.eklenen.join(', ')}.`);
-    ykGirdi = { ayar, tarih, planGun, driveGun, giris, planUyari };
+    ykGirdi = { ayar, tarih, planGun, driveGun, giris, planUyari, staff: arsivTum.staff.get(tarih) || new Map() };
     ykYenidenHesapla();
   } catch(err){ ykDurum('ykGunlukDurum', '✗ ' + err.message, 'err'); }
 }
@@ -5634,6 +5643,7 @@ function ykYenidenHesapla(){
   const g = ykGirdi;
   ykDurum('ykKayitDurum', '');
   ykSonuc = ykHesapla(g.ayar, g.tarih, g.planGun, g.driveGun, g.giris, ykManuel, ykElleGiris);
+  ykSonuc.staff = g.staff;
   ykSonuc.uyarilar = g.planUyari.concat(ykSonuc.uyarilar);
   ykSonucCiz();
 }
@@ -6142,7 +6152,10 @@ function ykExcelSayfa(wb, s, sayfaAdi){
       hucre('E' + k, (h * 3600 + mi * 60 + se) / 86400, { align:{ horizontal:'center' }, numFmt:'h:mm:ss' });
     } else hucre('E' + k, 'YOK', { align:{ horizontal:'center' } });
     hucre('F' + k, x.exAciklama || null, Object.assign({ align:{ horizontal:'center' } }, renk[x.exTur] ? { fill:renk[x.exTur], font:{ color:{ argb:'FF000000' } } } : {}));
-    hucre('G' + k, null, {});
+    // Staff Süresi: Günlük Veri arşivindeki Staffed (gün tamamlanıp Günlük Veri hazırlanınca dolar)
+    const st = x.login && s.staff ? s.staff.get(String(x.sicil)) : null;
+    if (st != null) hucre('G' + k, st / 86400, { align:{ horizontal:'center' }, numFmt:'[h]:mm:ss' });
+    else hucre('G' + k, null, {});
     k++;
   });
   // Sütun genişlikleri DÜZENLEME sayfasındaki gibi
@@ -6184,10 +6197,11 @@ async function ykAralikHesapla(bas, son, durumId){
     const arsivle = ykGirisArsivle(girisHam, ayar, arsiv.get(t), driveGun, manuel), giris = arsivle.giris;
     let planGun = null; for (const [, w] of plan.planlar){ if (w.has(t)){ planGun = w.get(t); break; } }
     const sn = ykHesapla(ayar, t, planGun, driveGun, giris, manuel, elleGun(t));
+    sn.staff = arsiv.staff.get(t) || new Map();
     if (sn.sebepsiz && sn.sebepsiz.length) sebepsiz.push(`${t} (${sn.sebepsiz.length} kişi)`);
     // Girişlerin damgası: GİRİŞ'e sonradan giriş eklenirse değişir (aylık dosyadaki gün sayfası yenilenir)
     const zg = (girRows || []).slice(1).filter(r => r && ykTarih(r[0]) === t);
-    const damga = `${zg.length}|${[...new Set(zg.map(r => String(r[5] || '')))].sort().join(',')}|a${arsivle.eklenen.length}`;
+    const damga = `${zg.length}|${[...new Set(zg.map(r => String(r[5] || '')))].sort().join(',')}|a${arsivle.eklenen.length}|s${sn.staff.size}`;   // s: Staff gelince gün yenilenir
     gunler.push({ t, s: sn, damga });
   }
   return { ayar, gunler, atlanan, sebepsiz };

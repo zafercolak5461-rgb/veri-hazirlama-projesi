@@ -616,6 +616,21 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           </div>
           <div id="ykPlanExcelDurum" class="status"></div>
         </div>
+        <div class="card">
+          <h2 id="ykPrBaslik" style="margin:0;cursor:pointer;user-select:none;display:flex;align-items:center;gap:8px;" title="Aç / kapat">
+            <span id="ykPrOk" style="display:inline-block;width:14px;">▸</span> Excel Renkleri
+            <span id="ykPrKapaliNot" style="font-size:12px;font-weight:400;color:var(--dim);">(kapalı — açmak için tıkla)</span>
+          </h2>
+          <div id="ykPrGovde" style="display:none; margin-top:12px;">
+            <div class="hint">Haftalık Plan Excel'inde gün hücrelerinin renkleri. Kayıtlı planlarda geçen bütün değerler listelenir; "Renk yok" işaretli olan renksiz çıkar.</div>
+            <div class="prev-wrap" style="max-height:none;"><table class="prev" id="ykPrTablo" style="width:auto;"></table></div>
+            <div class="row" style="margin-top:12px;">
+              <button class="btn" id="ykPrEkle">+ Değer Ekle</button>
+              <button class="btn ok" id="ykPrKaydet">💾 Kaydet</button>
+              <span id="ykPrDurum" class="status" style="margin:0;"></span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="yk-personel" class="yk-alt" style="display:none;">
@@ -6875,6 +6890,95 @@ function ykPlanExcelSayfa(wb, hafta, rows, ayar, renkler){
   ws.getColumn(11).width = 4; ws.getColumn(12).width = 4;
   return { vt: vt.length, uzman: uzman.length, sm: sm.length };
 }
+// ---------- Excel Renkleri (09.12.2026): Haftalık Plan sayfasının altında, açılır kapanır; PLAN RENKLERİ sekmesine yazar ----------
+let ykPrSatirlar = null;
+const ykPrHex = v => { const m = String(v || '').match(/^(?:FF)?([0-9A-F]{6})$/i); return m ? '#' + m[1].toUpperCase() : ''; };
+async function ykPrYukle(){
+  document.getElementById('ykPrTablo').innerHTML = '<tr><td class="soluk">Okunuyor…</td></tr>';
+  try {
+    const adlar = await getSheetTabNames(YOKLAMA_SHEET_ID);
+    const [[pr], renkRows] = await Promise.all([ykOku([`'${YK_TAB.plan}'!D2:D100000`]),
+      adlar.includes(YK_PLAN_RENK_TAB) ? ykOku([`'${YK_PLAN_RENK_TAB}'!A1:D200`]).then(x => x[0]) : Promise.resolve([])]);
+    const renk = ykPlanRenkleri(renkRows), b = (renkRows && renkRows[0]) || [], cd = ykSutun(b, 'Değer');
+    ykPrSatirlar = [];
+    const gorulen = new Set();
+    const ekle = deger => {
+      const d = String(deger == null ? '' : deger).trim(), a = ykPlanRenkAnahtar(d); if (!d || gorulen.has(a)) return; gorulen.add(a);
+      const r = renk.get(a);
+      ykPrSatirlar.push({ deger: d, zemin: r ? ykPrHex(r.zemin) : '', yazi: (r && ykPrHex(r.yazi)) || '#000000', kalin: !!(r && r.kalin) });
+    };
+    (renkRows || []).slice(1).forEach(r => { if (r && cd >= 0) ekle(r[cd]); });   // sekmedeki sıra korunur
+    (pr || []).map(r => r && r[0]).filter(Boolean).sort().forEach(ekle);          // planlarda geçen, henüz tanımsız değerler
+    ykPrCiz(); ykDurum('ykPrDurum', '');
+  } catch(err){ document.getElementById('ykPrTablo').innerHTML = `<tr><td class="yok">✗ ${ykEsc(err.message)}</td></tr>`; }
+}
+function ykPrCiz(){
+  document.getElementById('ykPrTablo').innerHTML = '<tr><th>Değer</th><th>Zemin Rengi</th><th>Yazı Rengi</th><th>Kalın</th><th>Örnek</th><th></th></tr>' +
+    ykPrSatirlar.map((x, i) => `<tr><td><input type="text" data-pr="${i}" data-alan="deger" value="${ykEsc(x.deger)}" style="width:120px;"></td>` +
+      `<td><input type="color" data-pr="${i}" data-alan="zemin" value="${x.zemin || '#FFFFFF'}"${x.zemin ? '' : ' style="opacity:.35;"'}> <label style="font-size:12px;"><input type="checkbox" data-pr="${i}" data-alan="yok"${x.zemin ? '' : ' checked'}> Renk yok</label></td>` +
+      `<td><input type="color" data-pr="${i}" data-alan="yazi" value="${x.yazi}"></td>` +
+      `<td style="text-align:center;"><input type="checkbox" data-pr="${i}" data-alan="kalin"${x.kalin ? ' checked' : ''}></td>` +
+      `<td><span style="display:inline-block;min-width:100px;text-align:center;padding:2px 6px;border:1px solid #000;background:${x.zemin || '#FFFFFF'};color:${x.yazi};font-weight:${x.kalin ? 700 : 400};">${ykEsc(x.deger) || '&nbsp;'}</span></td>` +
+      `<td><button class="btn y-btn" data-prsil="${i}">Sil</button></td></tr>`).join('');
+}
+function ykPrKatla(kapali){
+  document.getElementById('ykPrGovde').style.display = kapali ? 'none' : '';
+  document.getElementById('ykPrOk').textContent = kapali ? '▸' : '▾';
+  document.getElementById('ykPrKapaliNot').style.display = kapali ? '' : 'none';
+  if (!kapali && !ykPrSatirlar) ykPrYukle();
+}
+document.getElementById('ykPrBaslik').addEventListener('click', () => ykPrKatla(document.getElementById('ykPrGovde').style.display !== 'none'));
+document.getElementById('ykPrTablo').addEventListener('input', e => {
+  const el = e.target.closest('[data-pr]'); if (!el || el.type === 'checkbox') return;
+  const x = ykPrSatirlar[+el.dataset.pr];
+  if (el.dataset.alan === 'zemin') x.zemin = el.value.toUpperCase();
+  else if (el.dataset.alan === 'yazi') x.yazi = el.value.toUpperCase();
+  else x.deger = el.value;
+  // Renk seçilirken tablo yeniden çizilmez (seçici kapanmasın); yalnız o satırın örneği güncellenir
+  const ornek = el.closest('tr').querySelector('td:nth-child(5) span');
+  if (ornek){ ornek.style.background = x.zemin || '#FFFFFF'; ornek.style.color = x.yazi; ornek.textContent = x.deger; }
+  ykDurum('ykPrDurum', 'Kaydedilmedi', 'warn');
+});
+document.getElementById('ykPrTablo').addEventListener('change', e => {
+  const el = e.target.closest('[data-pr]'); if (!el) return;
+  const x = ykPrSatirlar[+el.dataset.pr];
+  if (el.type === 'color'){ ykPrCiz(); return; }   // seçim bitti: "Renk yok" işareti vb. güncellensin
+  if (el.type !== 'checkbox') return;
+  if (el.dataset.alan === 'kalin') x.kalin = el.checked;
+  else x.zemin = el.checked ? '' : (x.zemin || '#FFFFFF');
+  ykPrCiz(); ykDurum('ykPrDurum', 'Kaydedilmedi', 'warn');
+});
+document.getElementById('ykPrTablo').addEventListener('click', e => {
+  const b = e.target.closest('[data-prsil]'); if (!b) return;
+  ykPrSatirlar.splice(+b.dataset.prsil, 1); ykPrCiz(); ykDurum('ykPrDurum', 'Kaydedilmedi', 'warn');
+});
+document.getElementById('ykPrEkle').addEventListener('click', () => {
+  if (!ykPrSatirlar) return;
+  ykPrSatirlar.push({ deger:'', zemin:'', yazi:'#000000', kalin:false }); ykPrCiz();
+  const son = document.querySelectorAll('#ykPrTablo [data-alan="deger"]'); if (son.length) son[son.length - 1].focus();
+});
+document.getElementById('ykPrKaydet').addEventListener('click', async () => {
+  if (!ykPrSatirlar) return;
+  const satirlar = [], gorulen = new Set();
+  for (const x of ykPrSatirlar){
+    const d = String(x.deger || '').replace(/\s+/g, ' ').trim(); if (!d) continue;
+    const a = ykPlanRenkAnahtar(d);
+    if (gorulen.has(a)){ ykDurum('ykPrDurum', `✗ "${d}" iki kez yazılmış.`, 'err'); return; }
+    gorulen.add(a);
+    const yazi = x.yazi && x.yazi !== '#000000' ? x.yazi : '';
+    if (!x.zemin && !yazi && !x.kalin) continue;   // biçimsiz değer sekmeye yazılmaz
+    satirlar.push([d, x.zemin || '', x.yazi || '#000000', x.kalin ? 'EVET' : '']);
+  }
+  const btn = document.getElementById('ykPrKaydet'); btn.disabled = true;
+  ykDurum('ykPrDurum', 'Kaydediliyor…');
+  try {
+    await gvSekmeHazir(YK_PLAN_RENK_TAB);
+    await ykBaslikYaz(YK_PLAN_RENK_TAB, ['Değer', 'Zemin Rengi', 'Yazı Rengi', 'Kalın']);
+    await ykSekmeYaz(YK_PLAN_RENK_TAB, satirlar);
+    ykDurum('ykPrDurum', `✓ ${satirlar.length} değerin rengi kaydedildi.`, 'ok');
+  } catch(err){ ykDurum('ykPrDurum', '✗ ' + err.message, 'err'); }
+  finally { btn.disabled = false; }
+});
 document.getElementById('ykPlanExcelBtn').addEventListener('click', async () => {
   const haftalar = [...document.querySelectorAll('[data-planexcel]:checked')].map(c => c.dataset.planexcel).sort((a, b) => ykSira(a) - ykSira(b));
   if (!haftalar.length){ ykDurum('ykPlanExcelDurum', 'Önce aktarılacak haftaları işaretle.', 'err'); return; }

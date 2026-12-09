@@ -6797,7 +6797,20 @@ document.getElementById('ykPlanHaftalar').addEventListener('change', e => {
   if (e.target.id !== 'ykPlanExcelTumu') return;
   document.querySelectorAll('[data-planexcel]').forEach(c => { c.checked = e.target.checked; });
 });
-function ykPlanExcelSayfa(wb, hafta, rows, ayar){
+// Vardiya/kod renkleri Yoklama tablosunun PLAN RENKLERİ sekmesinden: Değer | Zemin Rengi | Yazı Rengi | Kalın (EVET)
+const YK_PLAN_RENK_TAB = 'PLAN RENKLERİ';
+const ykPlanRenkAnahtar = v => ykVardiya(v) || ykAnahtar(v);
+function ykPlanRenkleri(rows){
+  const out = new Map(), b = (rows && rows[0]) || [];
+  const cd = ykSutun(b, 'Değer'), cz = ykSutun(b, 'Zemin Rengi'), cy = ykSutun(b, 'Yazı Rengi'), ck = ykSutun(b, 'Kalın');
+  const argb = h => { const m = String(h || '').trim().match(/^#?([0-9a-f]{6})$/i); return m ? 'FF' + m[1].toUpperCase() : ''; };
+  (rows || []).slice(1).forEach(r => {
+    if (!r || cd < 0 || !String(r[cd] || '').trim()) return;
+    out.set(ykPlanRenkAnahtar(r[cd]), { zemin: cz >= 0 ? argb(r[cz]) : '', yazi: cy >= 0 ? argb(r[cy]) : '', kalin: ck >= 0 && ykAnahtar(r[ck]) === 'EVET' });
+  });
+  return out;
+}
+function ykPlanExcelSayfa(wb, hafta, rows, ayar, renkler){
   const gunler = [0,1,2,3,4,5,6].map(i => ykTarihEkle(hafta, i));
   const GUN = ['PZT','SAL','ÇAR','PER','CUM','CMT','PAZ'];
   // Haftanın satırları, kayıttaki sırayla: bölüm → sicil sırası + günlük değerler
@@ -6823,34 +6836,43 @@ function ykPlanExcelSayfa(wb, hafta, rows, ayar){
   const MAVI = 'FF00B0F0';
   const yaz = (r, c, v, o = {}) => {
     const h = ws.getCell(r, c); h.value = v;
-    h.font = { name:'Calibri', size:11, bold:!!o.kalin };
+    h.font = { name:'Calibri', size:11, bold:!!o.kalin, color:{ argb:o.yazi || 'FF000000' } };
     if (o.dolgu) h.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:o.dolgu } };
     h.border = kenar;
     h.alignment = { vertical:'middle', horizontal:o.sol ? 'left' : 'center' };
   };
-  const baslikSatiri = (r, c) => {
-    yaz(r, c, 'SİCİL', { kalin:true, dolgu:MAVI }); yaz(r, c + 1, 'ADI SOYADI', { kalin:true, dolgu:MAVI });
+  const buyuk = v => String(v || '').toLocaleUpperCase('tr-TR');
+  // tl: solda Takım Lideri sütunu var; ad: ADI SOYADI başlığı yerine yazılacak bölüm adı (sağda, kırmızı)
+  const baslikSatiri = (r, c, tl, ad) => {
+    if (tl){ yaz(r, c, 'TAKIM LİDERİ', { kalin:true, dolgu:MAVI }); c++; }
+    yaz(r, c, 'SİCİL', { kalin:true, dolgu:MAVI });
+    yaz(r, c + 1, ad || 'ADI SOYADI', ad ? { kalin:true, dolgu:'FFFF0000', yazi:'FFFFFFFF' } : { kalin:true, dolgu:MAVI });
     gunler.forEach((g, i) => yaz(r, c + 2 + i, `${g.slice(0, 5)} ${GUN[i]}`, { kalin:true, dolgu:MAVI }));
   };
-  const kisiSatiri = (r, c, sc, vals) => {
+  const kisiSatiri = (r, c, sc, vals, tl) => {
+    if (tl){ yaz(r, c, buyuk((per.get(sc) || {}).takim)); c++; }
     yaz(r, c, Number(sc) || sc);
-    yaz(r, c + 1, String((per.get(sc) || {}).ad || '').toLocaleUpperCase('tr-TR'), { sol:true });
-    vals.forEach((v, i) => yaz(r, c + 2 + i, v || null));
+    yaz(r, c + 1, buyuk((per.get(sc) || {}).ad), { sol:true });
+    vals.forEach((v, i) => {
+      const rk = v ? renkler.get(ykPlanRenkAnahtar(v)) : null;
+      yaz(r, c + 2 + i, v || null, rk ? { dolgu:rk.zemin, yazi:rk.yazi, kalin:rk.kalin } : {});
+    });
   };
-  const SAG = 12;   // A–I personel, J–K boş, L–T sağ taraf
+  const SAG = 13;   // A–J personel (Takım Lideri, Sicil, Ad, 7 gün), K–L boş, M–U sağ taraf
   const sagVar = uzman.length || sm.length;
-  const sonSutun = sagVar ? SAG + 8 : 9;
+  const sonSutun = sagVar ? SAG + 8 : 10;
   ws.mergeCells(1, 1, 1, sonSutun);
   yaz(1, 1, `HAFTALIK VARDİYA PLANI ${hafta} - ${gunler[6]}`, { kalin:true, dolgu:MAVI });
   // Sol: vatandaş temsilcileri
-  baslikSatiri(2, 1);
-  vt.forEach(([sc, v], i) => kisiSatiri(3 + i, 1, sc, v));
+  baslikSatiri(2, 1, true);
+  vt.forEach(([sc, v], i) => kisiSatiri(3 + i, 1, sc, v, true));
   // Sağ: uzmanlar, 2 boş satır, sosyal medya
   let r = 2;
-  if (uzman.length){ baslikSatiri(r, SAG); r++; uzman.forEach(([sc, v]) => { kisiSatiri(r, SAG, sc, v); r++; }); r += 2; }
-  if (sm.length){ baslikSatiri(r, SAG); r++; sm.forEach(([sc, v]) => { kisiSatiri(r, SAG, sc, v); r++; }); }
-  [10, 30].concat(Array(7).fill(13)).forEach((w, i) => { ws.getColumn(1 + i).width = w; if (sagVar) ws.getColumn(SAG + i).width = w; });
-  ws.getColumn(10).width = 4; ws.getColumn(11).width = 4;
+  if (uzman.length){ baslikSatiri(r, SAG, false, 'UZMANLAR'); r++; uzman.forEach(([sc, v]) => { kisiSatiri(r, SAG, sc, v); r++; }); r += 2; }
+  if (sm.length){ baslikSatiri(r, SAG, false, 'SOSYAL MEDYA'); r++; sm.forEach(([sc, v]) => { kisiSatiri(r, SAG, sc, v); r++; }); }
+  [22, 10, 30].concat(Array(7).fill(13)).forEach((w, i) => ws.getColumn(1 + i).width = w);
+  if (sagVar) [10, 30].concat(Array(7).fill(13)).forEach((w, i) => ws.getColumn(SAG + i).width = w);
+  ws.getColumn(11).width = 4; ws.getColumn(12).width = 4;
   return { vt: vt.length, uzman: uzman.length, sm: sm.length };
 }
 document.getElementById('ykPlanExcelBtn').addEventListener('click', async () => {
@@ -6859,10 +6881,11 @@ document.getElementById('ykPlanExcelBtn').addEventListener('click', async () => 
   const btn = document.getElementById('ykPlanExcelBtn'); btn.disabled = true;
   ykDurum('ykPlanExcelDurum', 'Hazırlanıyor…');
   try {
-    const [ayar, [rows]] = await Promise.all([ykAyarYukle(), ykOku([`'${YK_TAB.plan}'!A1:E100000`])]);
+    const [ayar, [rows], adlar] = await Promise.all([ykAyarYukle(), ykOku([`'${YK_TAB.plan}'!A1:E100000`]), getSheetTabNames(YOKLAMA_SHEET_ID)]);
+    const renkler = ykPlanRenkleri(adlar.includes(YK_PLAN_RENK_TAB) ? (await ykOku([`'${YK_PLAN_RENK_TAB}'!A1:D200`]))[0] : []);
     const wb = new ExcelJS.Workbook();
     wb.creator = wb.lastModifiedBy = ykKaydeden() || 'Veri Hazırlama';
-    const bilgi = haftalar.map(h => ykPlanExcelSayfa(wb, h, rows, ayar));
+    const bilgi = haftalar.map(h => ykPlanExcelSayfa(wb, h, rows, ayar, renkler));
     const son = ykTarihEkle(haftalar[haftalar.length - 1], 6);
     ykIndir(await wb.xlsx.writeBuffer(), haftalar.length === 1
       ? `Haftalık Plan ${haftalar[0].slice(0, 5)}-${son}.xlsx` : `Haftalık Plan ${haftalar[0]}-${son}.xlsx`);

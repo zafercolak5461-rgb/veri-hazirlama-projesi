@@ -610,6 +610,11 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
         <div class="card">
           <h2>Kayıtlı Haftalar</h2>
           <div id="ykPlanHaftalar" class="hint">Okunuyor…</div>
+          <div class="row" style="margin-top:10px;">
+            <button class="btn" id="ykPlanExcelBtn" title="İşaretli haftalar Excel'e aktarılır; her hafta ayrı sayfa">📥 Seçili Haftaları Excel'e Aktar</button>
+            <span class="hint" style="margin:0;">Aktarmak istediğin haftaları soldaki kutudan işaretle.</span>
+          </div>
+          <div id="ykPlanExcelDurum" class="status"></div>
         </div>
       </div>
 
@@ -6687,9 +6692,9 @@ async function ykHaftalariCiz(){
     const [pr] = await ykOku([`'${YK_TAB.plan}'!D2:D100000`]);
     ykPlanKayitliVardiyalar = [...new Set(pr.map(r => ykVardiya(r && r[0])).filter(Boolean))];
     const hucre = (x, bl, n) => n ? `<td class="sayi">${n} <button class="btn y-btn" data-plandz="${x}" data-planbl="${bl}">Düzenle</button></td>` : '<td class="yok">yüklenmedi</td>';
-    el.innerHTML = h.length ? '<table class="prev" style="width:auto;"><tr><th>Hafta</th><th class="sayi">Personel</th><th class="sayi">Sosyal Medya</th><th>Not</th></tr>' +
+    el.innerHTML = h.length ? '<table class="prev" style="width:auto;"><tr><th><input type="checkbox" id="ykPlanExcelTumu" title="Tümünü seç"></th><th>Hafta</th><th class="sayi">Personel</th><th class="sayi">Sosyal Medya</th><th>Not</th></tr>' +
       h.map(x => { const b = bolumler.get(x), ck = cakisma.get(x);
-        return `<tr><td>${x} – ${ykTarihEkle(x, 6)}</td>${hucre(x, 'Personel', b['Personel'].size)}${hucre(x, 'Sosyal Medya', b['Sosyal Medya'].size)}<td class="soluk">${ck.size ? `${ck.size} kişi iki planda da var (Sosyal Medya esas)` : ''}</td></tr>`; }).join('') + '</table>'
+        return `<tr><td><input type="checkbox" data-planexcel="${x}"></td><td>${x} – ${ykTarihEkle(x, 6)}</td>${hucre(x, 'Personel', b['Personel'].size)}${hucre(x, 'Sosyal Medya', b['Sosyal Medya'].size)}<td class="soluk">${ck.size ? `${ck.size} kişi iki planda da var (Sosyal Medya esas)` : ''}</td></tr>`; }).join('') + '</table>'
       : 'Henüz kayıtlı plan yok.';
     return bolumler;
   } catch(err){ el.textContent = '✗ ' + err.message; return null; }
@@ -6783,6 +6788,89 @@ document.getElementById('ykPlanKaydetBtn').addEventListener('click', async () =>
     await ykHaftalariCiz();
     ykPlanOnizlemeCiz();
   } catch(err){ ykDurum('ykPlanDurum', '✗ ' + err.message, 'err'); btn.disabled = false; }
+});
+
+// ---------- Haftalık Plan → Excel (09.12.2026): her hafta bir sayfa ----------
+// Satırlar PLAN sekmesindeki (yapıştırıldığı) sırayla yazılır, yeniden sıralanmaz.
+// Solda Personel planındaki vatandaş temsilcileri; 2 boş sütundan sonra sağda üstte uzmanlar, 2 boş satır, Sosyal Medya.
+document.getElementById('ykPlanHaftalar').addEventListener('change', e => {
+  if (e.target.id !== 'ykPlanExcelTumu') return;
+  document.querySelectorAll('[data-planexcel]').forEach(c => { c.checked = e.target.checked; });
+});
+function ykPlanExcelSayfa(wb, hafta, rows, ayar){
+  const gunler = [0,1,2,3,4,5,6].map(i => ykTarihEkle(hafta, i));
+  const GUN = ['PZT','SAL','ÇAR','PER','CUM','CMT','PAZ'];
+  // Haftanın satırları, kayıttaki sırayla: bölüm → sicil sırası + günlük değerler
+  const bolum = { 'Personel': new Map(), 'Sosyal Medya': new Map() };
+  rows.slice(1).forEach(r => {
+    if (!r || ykTarih(r[0]) !== hafta) return;
+    const sc = String(r[2] || '').trim(); if (!sc) return;
+    const i = gunler.indexOf(ykTarih(r[1])); if (i < 0) return;
+    const m = bolum[ykBolum(r[4])];
+    if (!m.has(sc)) m.set(sc, ['','','','','','','']);
+    m.get(sc)[i] = String(r[3] == null ? '' : r[3]).trim();
+  });
+  const per = new Map(ayar.personel.map(x => [x.sicil, x]));
+  const grup = sc => per.has(sc) ? (ayar.gorevGrup.get(ykAnahtar(per.get(sc).gorev)) || '') : '';
+  const sm = [...bolum['Sosyal Medya'].entries()];
+  const smSet = new Set(sm.map(([sc]) => sc));
+  const personel = [...bolum['Personel'].entries()].filter(([sc]) => !smSet.has(sc));   // iki planda olan: Sosyal Medya esas
+  const uzMi = sc => ykAnahtar(grup(sc)) === ykAnahtar('Uzman');
+  const vt = personel.filter(([sc]) => !uzMi(sc)), uzman = personel.filter(([sc]) => uzMi(sc));
+
+  const ws = wb.addWorksheet(`${hafta.slice(0, 5)}-${gunler[6].slice(0, 5)}`, { views:[{ showGridLines:false }] });
+  const ince = { style:'thin', color:{ argb:'FF000000' } }, kenar = { top:ince, left:ince, bottom:ince, right:ince };
+  const MAVI = 'FF00B0F0';
+  const yaz = (r, c, v, o = {}) => {
+    const h = ws.getCell(r, c); h.value = v;
+    h.font = { name:'Calibri', size:11, bold:!!o.kalin };
+    if (o.dolgu) h.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:o.dolgu } };
+    h.border = kenar;
+    h.alignment = { vertical:'middle', horizontal:o.sol ? 'left' : 'center' };
+  };
+  const baslikSatiri = (r, c) => {
+    yaz(r, c, 'SİCİL', { kalin:true, dolgu:MAVI }); yaz(r, c + 1, 'ADI SOYADI', { kalin:true, dolgu:MAVI });
+    gunler.forEach((g, i) => yaz(r, c + 2 + i, `${g.slice(0, 5)} ${GUN[i]}`, { kalin:true, dolgu:MAVI }));
+  };
+  const kisiSatiri = (r, c, sc, vals) => {
+    yaz(r, c, Number(sc) || sc);
+    yaz(r, c + 1, String((per.get(sc) || {}).ad || '').toLocaleUpperCase('tr-TR'), { sol:true });
+    vals.forEach((v, i) => yaz(r, c + 2 + i, v || null));
+  };
+  const SAG = 12;   // A–I personel, J–K boş, L–T sağ taraf
+  const sagVar = uzman.length || sm.length;
+  const sonSutun = sagVar ? SAG + 8 : 9;
+  ws.mergeCells(1, 1, 1, sonSutun);
+  yaz(1, 1, `HAFTALIK VARDİYA PLANI ${hafta} - ${gunler[6]}`, { kalin:true, dolgu:MAVI });
+  // Sol: vatandaş temsilcileri
+  baslikSatiri(2, 1);
+  vt.forEach(([sc, v], i) => kisiSatiri(3 + i, 1, sc, v));
+  // Sağ: uzmanlar, 2 boş satır, sosyal medya
+  let r = 2;
+  if (uzman.length){ baslikSatiri(r, SAG); r++; uzman.forEach(([sc, v]) => { kisiSatiri(r, SAG, sc, v); r++; }); r += 2; }
+  if (sm.length){ baslikSatiri(r, SAG); r++; sm.forEach(([sc, v]) => { kisiSatiri(r, SAG, sc, v); r++; }); }
+  [10, 30].concat(Array(7).fill(13)).forEach((w, i) => { ws.getColumn(1 + i).width = w; if (sagVar) ws.getColumn(SAG + i).width = w; });
+  ws.getColumn(10).width = 4; ws.getColumn(11).width = 4;
+  return { vt: vt.length, uzman: uzman.length, sm: sm.length };
+}
+document.getElementById('ykPlanExcelBtn').addEventListener('click', async () => {
+  const haftalar = [...document.querySelectorAll('[data-planexcel]:checked')].map(c => c.dataset.planexcel).sort((a, b) => ykSira(a) - ykSira(b));
+  if (!haftalar.length){ ykDurum('ykPlanExcelDurum', 'Önce aktarılacak haftaları işaretle.', 'err'); return; }
+  const btn = document.getElementById('ykPlanExcelBtn'); btn.disabled = true;
+  ykDurum('ykPlanExcelDurum', 'Hazırlanıyor…');
+  try {
+    const [ayar, [rows]] = await Promise.all([ykAyarYukle(), ykOku([`'${YK_TAB.plan}'!A1:E100000`])]);
+    const wb = new ExcelJS.Workbook();
+    wb.creator = wb.lastModifiedBy = ykKaydeden() || 'Veri Hazırlama';
+    const bilgi = haftalar.map(h => ykPlanExcelSayfa(wb, h, rows, ayar));
+    const son = ykTarihEkle(haftalar[haftalar.length - 1], 6);
+    ykIndir(await wb.xlsx.writeBuffer(), haftalar.length === 1
+      ? `Haftalık Plan ${haftalar[0].slice(0, 5)}-${son}.xlsx` : `Haftalık Plan ${haftalar[0]}-${son}.xlsx`);
+    const eksikSm = haftalar.filter((h, i) => !bilgi[i].sm), eksikPer = haftalar.filter((h, i) => !bilgi[i].vt && !bilgi[i].uzman);
+    const not = [eksikPer.length ? `Personel planı olmayan hafta: ${eksikPer.join(', ')}` : '', eksikSm.length ? `Sosyal Medya planı olmayan hafta: ${eksikSm.join(', ')}` : ''].filter(Boolean);
+    ykDurum('ykPlanExcelDurum', `✓ ${haftalar.length} haftalık Excel hazırlandı.` + (not.length ? ' ' + not.join(' · ') : ''), not.length ? 'warn' : 'ok');
+  } catch(err){ ykDurum('ykPlanExcelDurum', '✗ ' + err.message, 'err'); }
+  finally { btn.disabled = false; }
 });
 
 // ---------- Personel Listesi ----------

@@ -7878,8 +7878,52 @@ async function gvArsivSekmeler(){
   const d = await authFetch(gvArsivUrl('?fields=sheets.properties(sheetId,title)'));
   return new Map((d.sheets || []).map(x => [x.properties.title, x.properties.sheetId]));
 }
-async function gvArsivYaz(gunler, kaynak){
+// ── Arşiv kilidi: aynı anda birden çok bilgisayardan yazılınca satırlar karışmasın diye.
+// Arşiv dosyasındaki KİLİT sekmesinin A2:D2 hücresi: Belirteç, Kullanıcı, Zaman (ms), İş.
+// Kilit boşsa ya da süresi geçmişse (GV_KILIT_SURE) alınır; yazıldıktan sonra tekrar okunup
+// belirtecin bizde kaldığı doğrulanır. Başkası yazıyorsa bekler (en çok GV_KILIT_BEKLE).
+const GV_KILIT_SEKME = 'KİLİT', GV_KILIT_SURE = 5 * 60 * 1000, GV_KILIT_BEKLE = 4 * 60 * 1000;
+const gvUyu = ms => new Promise(r => setTimeout(r, ms));
+async function gvKilitOku(){
+  const d = await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${GV_KILIT_SEKME}'!A2:D2`)}`));
+  const r = (d.values && d.values[0]) || [];
+  return { belirtec: r[0] || '', kim: r[1] || '', zaman: +r[2] || 0, is: r[3] || '' };
+}
+async function gvKilitYaz(degerler){
+  await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${GV_KILIT_SEKME}'!A1:D2`)}?valueInputOption=RAW`), { method:'PUT', headers:{ 'Content-Type':'application/json' },
+    body: JSON.stringify({ values: [['Belirteç', 'Kullanıcı', 'Zaman', 'İş'], degerler] }) });
+}
+async function gvKilitAl(is, durum){
+  const sekmeler = await gvArsivSekmeler();
+  if (!sekmeler.has(GV_KILIT_SEKME)){
+    try { await authFetch(gvArsivUrl(':batchUpdate'), { method:'POST', headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ requests: [{ addSheet: { properties: { title: GV_KILIT_SEKME } } }] }) }); }
+    catch(err){ if (!/already exists|zaten/i.test(err.message)) throw err; }   // başka biri aynı anda oluşturduysa sorun değil
+  }
+  const benim = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, kim = currentUserEmail || 'bilinmiyor', bas = Date.now();
+  for (;;){
+    const k = await gvKilitOku();
+    const dolu = k.belirtec && Date.now() - k.zaman < GV_KILIT_SURE;
+    if (!dolu){
+      await gvKilitYaz([benim, kim, String(Date.now()), is]);
+      await gvUyu(1500 + Math.floor(Math.random() * 1000));   // aynı anda yazan olduysa sonuncusu kazanır; bekleyip kontrol et
+      if ((await gvKilitOku()).belirtec === benim) return benim;
+    } else if (durum) durum(`Arşive şu an ${k.kim} yazıyor (${k.is}); bitmesi bekleniyor…`);
+    if (Date.now() - bas > GV_KILIT_BEKLE) throw new Error(`arşiv ${Math.round(GV_KILIT_BEKLE / 60000)} dakikadır başka bir kullanıcıda (${k.kim || '?'}); biraz sonra yeniden dene`);
+    await gvUyu(3000 + Math.floor(Math.random() * 2000));
+  }
+}
+async function gvKilitBirak(benim){
+  try { const k = await gvKilitOku(); if (k.belirtec === benim) await gvKilitYaz(['', '', '', '']); } catch(_){}
+}
+async function gvArsivYaz(gunler, kaynak, durum){
   const id = gvStil.arsivId; if (!id) return null;
+  const tarihListe = [...gunler.keys()].join(', ');
+  const kilit = await gvKilitAl(`Günlük Veri ${tarihListe}`, durum);
+  try { return await gvArsivYazKilitli(gunler, kaynak); }
+  finally { await gvKilitBirak(kilit); }
+}
+async function gvArsivYazKilitli(gunler, kaynak){
   const yillar = new Map();
   [...gunler.values()].forEach(g => { const y = g.tarih.slice(6); if (!yillar.has(y)) yillar.set(y, []); yillar.get(y).push(g); });
   let sekmeler = await gvArsivSekmeler(), toplam = 0;
@@ -7891,8 +7935,6 @@ async function gvArsivYaz(gunler, kaynak){
       sekmeler = await gvArsivSekmeler();
     }
     const sid = sekmeler.get(yil);
-    const oku = await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${yil}'!A1:A200000`)}`));
-    const aSut = oku.values || [];
     const basOku = await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${yil}'!1:1`)}`));
     let bas = (basOku.values && basOku.values[0]) || [];
     const gerekli = GV_ARSIV_SABIT.concat(gvArsivVeriSut());
@@ -7901,13 +7943,23 @@ async function gvArsivYaz(gunler, kaynak){
       bas = bas.concat(eksik);
       await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${yil}'!A1`)}?valueInputOption=RAW`), { method:'PUT', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ values: [bas] }) });
     }
-    // aynı günlerin eski satırlarını sil (alttan üste, ardışık bloklar halinde)
-    const tarihler = new Set(gl.map(g => g.tarih)), sil = [];
-    aSut.forEach((r, i) => { if (i > 0 && tarihler.has(ykTarih(String((r && r[0]) || '')))) sil.push(i); });
-    const bloklar = [];
-    sil.forEach(i => { const b = bloklar[bloklar.length - 1]; if (b && b[1] === i) b[1] = i + 1; else bloklar.push([i, i + 1]); });
-    if (bloklar.length) await authFetch(gvArsivUrl(':batchUpdate'), { method:'POST', headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ requests: bloklar.reverse().map(([a, z]) => ({ deleteDimension: { range: { sheetId: sid, dimension:'ROWS', startIndex: a, endIndex: z } } })) }) });
+    // aynı günlerin eski satırlarını sil: A sütunu silmeden hemen önce okunur (kilit altında), satırlar tarihe göre bulunur
+    const tarihler = new Set(gl.map(g => g.tarih));
+    const tarihSatirlari = async () => {
+      const oku = await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${yil}'!A1:A200000`)}`));
+      const sil = [];
+      (oku.values || []).forEach((r, i) => { if (i > 0 && tarihler.has(ykTarih(String((r && r[0]) || '')))) sil.push(i); });
+      return sil;
+    };
+    for (let deneme = 0; ; deneme++){
+      const sil = await tarihSatirlari();
+      if (!sil.length) break;
+      if (deneme >= 3) throw new Error(`${[...tarihler].join(', ')} eski satırları silinemedi; arşive yeni satır yazılmadı`);
+      const bloklar = [];
+      sil.forEach(i => { const b = bloklar[bloklar.length - 1]; if (b && b[1] === i) b[1] = i + 1; else bloklar.push([i, i + 1]); });
+      await authFetch(gvArsivUrl(':batchUpdate'), { method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ requests: bloklar.reverse().map(([a, z]) => ({ deleteDimension: { range: { sheetId: sid, dimension:'ROWS', startIndex: a, endIndex: z } } })) }) });
+    }
     const ix = h => bas.indexOf(h);
     const satirlar = [];
     gl.sort((a, b) => ykSira(a.tarih) - ykSira(b.tarih)).forEach(g => g.kisiler.forEach(k => {
@@ -7922,6 +7974,9 @@ async function gvArsivYaz(gunler, kaynak){
     for (let i = 0; i < satirlar.length; i += 5000)
       await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${yil}'!A1`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`), {
         method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ values: satirlar.slice(i, i + 5000) }) });
+    // doğrulama: her gün arşivde tam olarak yazdığımız kadar satır olmalı
+    const sonra = await tarihSatirlari(), beklenen = satirlar.length;
+    if (sonra.length !== beklenen) throw new Error(`doğrulama: ${[...tarihler].join(', ')} için arşivde ${sonra.length} satır var, ${beklenen} olmalıydı; günü yeniden hazırla`);
     toplam += satirlar.length;
   }
   return toplam;
@@ -8392,7 +8447,15 @@ document.getElementById('gvDosyalar').addEventListener('click', e => {
 });
 document.getElementById('gvHazirlaBtn').addEventListener('click', () => gvHazirla());
 
+let gvHazirlaniyor = false;
 async function gvHazirla(){
+  if (gvHazirlaniyor){ ykDurum('gvDurum', 'Veri hazırlama sürüyor; bitmesini bekle.', 'warn'); return; }
+  const btn = document.getElementById('gvHazirlaBtn');
+  gvHazirlaniyor = true; if (btn) btn.disabled = true;
+  try { await gvHazirlaIc(); }
+  finally { gvHazirlaniyor = false; if (btn) btn.disabled = false; }
+}
+async function gvHazirlaIc(){
   const t1 = ykIsoToTarih(document.getElementById('gvTarih').value);
   let t2 = ykIsoToTarih(document.getElementById('gvTarih2').value) || t1;
   if (!t1){ ykDurum('gvDurum', 'Tarih seç.', 'err'); return; }
@@ -8441,7 +8504,7 @@ async function gvHazirla(){
     let z;
     try { z = await gvSonKaydet(gvGunler); ykDurum('gvDurum', `✓ ${ad} verisi kaydedildi (${z}); arşive yazılıyor…`, 'ok'); }
     catch(err){ ykDurum('gvDurum', '⚠ Tablo hazırlandı ama kaydedilemedi (yeniden açınca dosyaları tekrar yüklemen gerekir): ' + err.message, 'warn'); return; }
-    try { const n = await gvArsivYaz(gvGunler, 'Panel'); ykDurum('gvDurum', `✓ ${ad} verisi kaydedildi (${z}) ve arşive yazıldı (${n} satır).`, 'ok'); }
+    try { const n = await gvArsivYaz(gvGunler, 'Panel', m => ykDurum('gvDurum', m, 'warn')); ykDurum('gvDurum', `✓ ${ad} verisi kaydedildi (${z}) ve arşive yazıldı (${n} satır).`, 'ok'); }
     catch(err){ ykDurum('gvDurum', `⚠ ${ad} kaydedildi ama arşive yazılamadı: ${err.message}`, 'warn'); }
   } catch(err){ ykDurum('gvDurum', '✗ ' + err.message, 'err'); }
 }

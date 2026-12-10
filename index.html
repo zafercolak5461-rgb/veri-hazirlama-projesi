@@ -198,8 +198,10 @@
   .yk-cms-kart b{ font-size:13px; font-weight:600; }
   .yk-cms-kart span{ font-size:11.5px; color:var(--dim); }
   .yk-cms-kart span.yk-cms-ek{ font-size:10.5px; opacity:.75; }
-  [data-ykms] .yk-ms-x, #gvGunDD .yk-ms-x{ display:none; position:absolute; right:24px; top:50%; transform:translateY(-50%); width:20px; height:20px; line-height:20px; text-align:center; border-radius:5px; background:#FDE2E2; color:#DC2626; font-size:12px; font-weight:700; cursor:pointer; z-index:2; }
-  [data-ykms].secili:hover .yk-ms-x, #gvGunDD.secili:hover .yk-ms-x{ display:block; }
+  .gv-x-kap{ position:relative; display:inline-block; }
+  [data-ykms] .yk-ms-x, #gvGunDD .yk-ms-x, .gv-x-kap .yk-ms-x{ display:none; position:absolute; right:24px; top:50%; transform:translateY(-50%); width:20px; height:20px; line-height:20px; text-align:center; border-radius:5px; background:#FDE2E2; color:#DC2626; font-size:12px; font-weight:700; cursor:pointer; z-index:2; }
+  [data-ykms].secili:hover .yk-ms-x, #gvGunDD.secili:hover .yk-ms-x, .gv-x-kap.secili:hover .yk-ms-x{ display:block; }
+  .gv-x-kap.secili:hover select{ padding-right:52px; }
   [data-ykms].secili:hover .gv-gun-btn, #gvGunDD.secili:hover .gv-gun-btn{ padding-right:52px; }
   table.yk-sl th, table.yk-sl td{ padding:3px 6px; font-size:12px; white-space:nowrap; }
   table.yk-sl th.gun, table.yk-sl td.gun{ padding:3px 2px; min-width:30px; text-align:center; }
@@ -762,9 +764,9 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
               <button class="btn y-btn" id="gvGunGeri" title="Önceki gün" style="display:none;">◀</button>
               <div class="gv-gun-dd" id="gvGunDD" style="display:none;"><button type="button" class="gv-gun-btn" id="gvGunBtn" title="Gün seç"></button><span class="yk-ms-x" id="gvGunX" title="Tüm günleri seç">✕</span><div class="gv-gun-liste" id="gvGunSec" hidden></div></div>
               <button class="btn y-btn" id="gvGunIleri" title="Sonraki gün" style="display:none;">▶</button>
-              <select id="gvMod" title="Gelmeyenler dahil: Personel Listesi'ndeki herkes; gelmeyenlere YOK ve sebep yazılır">
-                <option value="calisan">Sadece çalışanlar</option><option value="tumu">Gelmeyenler dahil</option></select>
-              <select id="gvTakim"><option value="">Tüm takım liderleri</option></select>
+              <span class="gv-x-kap" id="gvModKap"><select id="gvMod" title="Gelmeyenler dahil: Personel Listesi'ndeki herkes; gelmeyenlere YOK ve sebep yazılır">
+                <option value="calisan">Sadece çalışanlar</option><option value="tumu">Gelmeyenler dahil</option></select><span class="yk-ms-x" data-gvx="gvMod" title="Filtreyi kaldır (Gelmeyenler dahil)">✕</span></span>
+              <span class="gv-x-kap" id="gvTakimKap"><select id="gvTakim"><option value="">Tüm takım liderleri</option></select><span class="yk-ms-x" data-gvx="gvTakim" title="Filtreyi kaldır (Tüm takım liderleri)">✕</span></span>
               <span id="gvSayi" class="hint" style="margin:0;"></span>
               <label class="hint" style="margin:0 0 0 auto;" title="Bu gün için 'vardiyadan az' kurallarını (Staffed) uygulamaz; GÜNLÜK VERİ NOTLAR'a kaydedilir"><input type="checkbox" id="gvStaffKapali"> Lokasyon geneli sistem sorunu (bu gün vardiya süresi işaretlenmesin)</label>
             </div>
@@ -8602,7 +8604,22 @@ function gvSonucCiz(){
   const sk = document.getElementById('gvStaffKapali'); sk.checked = !!(s.notlar && s.notlar.staffKapali);
   gvTabloCiz();
   gvSebepKutuCiz();
+  gvFiltreXCiz();
 }
+// Filtre ✕'leri (Yoklama'daki gibi): filtre varsayılandan farklıysa üstüne gelince ✕ çıkar, basınca filtre kalkar
+const GV_FILTRE_BOS = { gvMod: 'tumu', gvTakim: '' };   // filtre kalkınca alınacak değer
+function gvFiltreXCiz(){
+  Object.keys(GV_FILTRE_BOS).forEach(id => {
+    const el = document.getElementById(id), kap = document.getElementById(id + 'Kap');
+    if (el && kap) kap.classList.toggle('secili', el.value !== GV_FILTRE_BOS[id]);
+  });
+}
+document.querySelectorAll('[data-gvx]').forEach(x => x.addEventListener('click', e => {
+  e.preventDefault(); e.stopPropagation();
+  const el = document.getElementById(x.dataset.gvx); el.value = GV_FILTRE_BOS[x.dataset.gvx];
+  el.dispatchEvent(new Event('change'));
+}));
+['gvMod', 'gvTakim'].forEach(id => document.getElementById(id).addEventListener('change', gvFiltreXCiz));
 // Geç giriş kuralının bağlı olduğu sütun (ilk "geç giriş" kuralı)
 function gvGecSutun(){
   const r = gvKosullar.find(x => ['GEÇ GİRİŞ','GEÇ DEĞİL İŞARETLİ'].includes(ykAnahtar(x.kosul)));

@@ -8285,8 +8285,14 @@ function gvSistemDisiHesapla(sonuc, dosya){
   sonuc.kisiler.forEach(k => {
     k.sistemDisi = [];
     let l0 = k.yok ? null : otr.get(ykAd(k.tegsoft));
-    // Ertesi gün 00:00 vardiyası varsa gece yarısından önceki pencerede açılan oturum ertesi güne aittir (Staffed'daki gece kuralı)
-    if (l0 && k.yarin00 && geceSn > 0) l0 = l0.filter(o => o[0] < 86400 - geceSn);
+    // Gece yarısından önceki pencerede açılan oturum ertesi güne aittir (Staffed'daki gece kuralı):
+    //  - ertesi gün 00:00 vardiyası görünüyorsa pencerede açılan her oturum,
+    //  - ertesi günün vardiyası bilinmese de kişinin bugünkü vardiyası pencereden önce bitmişse (ör. 00:00-09:00)
+    //    pencerede açılıp gece yarısını geçen oturum (plan/Drive geç yüklendiğinde 24:00 son çıkış olmasın).
+    const vsBugun = gvVardiyaBasSure(k.vardiya);
+    const bugunBitti = !!(vsBugun && vsBugun.bas + vsBugun.sure <= 86400 - geceSn);
+    if (l0 && geceSn > 0 && (k.yarin00 || bugunBitti))
+      l0 = l0.filter(o => !(o[0] >= 86400 - geceSn && (k.yarin00 || o[1] >= 86400)));
     k.sonCikis = l0 && l0.length ? gvSnSaat(l0[l0.length - 1][1]) : '';   // günün son oturum bitişi (gece yarısını geçen 24:00:00)
     const l = k.calisanSebep ? null : l0; if (!l || !l.length) return;
     const vs = gvVardiyaBasSure(k.vardiya);

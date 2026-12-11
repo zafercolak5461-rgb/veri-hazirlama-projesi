@@ -54,6 +54,23 @@
   .page-title{ font-size:20px; font-weight:700; margin:0 0 4px; color:var(--text); }
   .page-sub{ color:var(--dim); font-size:13px; margin:0 0 22px; line-height:1.6; }
 
+  /* Rapor Kılavuzu */
+  .kil-prog{ border:1px solid var(--line); border-radius:10px; margin-bottom:10px; background:var(--panel); }
+  .kil-prog > summary{ cursor:pointer; padding:10px 14px; font-weight:700; font-size:15px; color:var(--text); list-style:none; display:flex; align-items:center; gap:8px; }
+  .kil-prog > summary::-webkit-details-marker, .kil-sayfa > summary::-webkit-details-marker{ display:none; }
+  .kil-prog > summary::before, .kil-sayfa > summary::before{ content:'▸'; display:inline-block; width:12px; color:var(--dim); transition:transform .15s; }
+  .kil-prog[open] > summary::before, .kil-sayfa[open] > summary::before{ transform:rotate(90deg); }
+  .kil-sayi{ font-weight:400; font-size:12px; color:var(--dim); }
+  .kil-ic{ padding:0 14px 10px 14px; }
+  .kil-sayfa{ border-top:1px solid var(--line); }
+  .kil-sayfa > summary{ cursor:pointer; padding:8px 4px; font-weight:600; font-size:13.5px; color:var(--text); list-style:none; display:flex; align-items:center; gap:8px; }
+  table.kil-tablo{ border-collapse:collapse; width:100%; font-size:12.5px; margin:0 0 10px 0; table-layout:fixed; }
+  table.kil-tablo th, table.kil-tablo td{ border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; white-space:normal; word-wrap:break-word; }
+  table.kil-tablo th{ background:var(--panel2); color:var(--accent); font-weight:600; }
+  table.kil-tablo td{ background:#FFFFFF; color:#1B2333; }
+  table.kil-tablo td.kil-excel{ font-weight:600; }
+  table.kil-tablo td.kil-git{ text-align:center; white-space:nowrap; }
+  .kil-esles{ background:#FFF3B0; border-radius:2px; }
   .card{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:18px; box-shadow:0 1px 3px rgba(20,30,60,0.06); }
   .card h2{ font-size:15px; margin:0 0 12px; color:var(--text); }
   .card .hint{ color:var(--dim); font-size:12.5px; margin-bottom:14px; line-height:1.6; }
@@ -926,6 +943,22 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           </div>
           <div class="hint" style="margin:10px 0 0;">Değiştirdiğin satırlar sarı görünür; <b>Kaydet</b> deyince yalnız onlar tabloya yazılır (aynı satırın üzerine).</div>
           <div class="prev-wrap" style="max-height:none;"><table class="prev" id="kpPerTablo" style="width:auto;"></table></div>
+        </div>
+      </div>
+
+      <!-- ===== RAPOR KILAVUZU (11.12.2026) — hangi Excel hangi programda, hangi sayfada, nasıl alınır. İçerik RAPOR AYARLARI > KILAVUZ ===== -->
+      <div id="yk-rokil" class="yk-alt" style="display:none;">
+        <div class="page-title">Rapor Kılavuzu</div>
+        <div class="page-sub">Programların ürettiği Excel'ler: hangi programda, hangi sayfada, nasıl alınır. <b>Git →</b> o sayfayı açar. Liste Drive › ALO-144 › <b>RAPOR AYARLARI</b> dosyasının KILAVUZ sekmesinden okunur (<a id="kilAyarLink" target="_blank" rel="noopener">dosyayı aç</a>); satır eklemek ya da düzeltmek için kod gerekmez.</div>
+        <div class="card">
+          <div class="row" style="align-items:center;">
+            <input type="text" id="kilAra" placeholder="Ara: Excel adı, sayfa, ne verir…" style="min-width:320px;">
+            <button class="btn" id="kilHepsiAc">Tümünü aç</button>
+            <button class="btn" id="kilHepsiKapat">Tümünü kapat</button>
+            <button class="btn" id="kilYenile" title="KILAVUZ sekmesi yeniden okunur">↻ Yeniden Oku</button>
+            <span id="kilDurum" class="status" style="margin:0;"></span>
+          </div>
+          <div id="kilListe" style="margin-top:14px;"></div>
         </div>
       </div>
 
@@ -2961,6 +2994,7 @@ const GORUNUM_IKONLAR = {
   kamera:'<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
   klasor:'<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
   yenile:'<path d="M23 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/>',
+  kitap:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
   nokta:'<circle cx="12" cy="12" r="3"/>'
 };
 function gorunumIkon(ad, boyut){
@@ -5520,6 +5554,7 @@ function ykSayfaAc(id){
   if (id === 'gtayar') gtAyarSayfasi();
   if (id === 'kopuk') kpSayfasi();
   if (id === 'kopukper') kpPerSayfasi();
+  if (id === 'rokil') kilSayfasi();
   if (id === 'ro') roSayfasi();
   if (id === 'rosab') roSablonSayfasi();
   if (id === 'roayar') roAyarSayfasi();
@@ -7349,7 +7384,7 @@ document.addEventListener('focusout', e => {
 // Kişiler Yoklama'nın Personel Listesi'nden (Tegsoft Adı → Sicil, Görev, Takım Lideri) gelir.
 // ============================================================================
 const GV_TAB = 'GÜNLÜK VERİ SÜTUNLAR';
-const RO_SAYFALAR = [ { id:'roex', ad:'Excel Oluştur', ikon:'📥', svg:'yukle' }, { id:'ro', ad:'Rapor Al', ikon:'🏭', svg:'dosya' }, { id:'rosab', ad:'Şablonlar', ikon:'▦', svg:'tablo' }, { id:'rokat', ad:'Veri Kataloğu', ikon:'🗂', svg:'klasor' }, { id:'roayar', ad:'Rapor Kaynakları', ikon:'⚙', svg:'ayar' } ];   // Rapor Oluşturucu (en alttaki script) — yalnız userPerms.raporOlusturucu
+const RO_SAYFALAR = [ { id:'rokil', ad:'Rapor Kılavuzu', ikon:'📖', svg:'kitap' }, { id:'roex', ad:'Excel Oluştur', ikon:'📥', svg:'yukle' }, { id:'ro', ad:'Rapor Al', ikon:'🏭', svg:'dosya' }, { id:'rosab', ad:'Şablonlar', ikon:'▦', svg:'tablo' }, { id:'rokat', ad:'Veri Kataloğu', ikon:'🗂', svg:'klasor' }, { id:'roayar', ad:'Rapor Kaynakları', ikon:'⚙', svg:'ayar' } ];   // Rapor Oluşturucu (en alttaki script) — yalnız userPerms.raporOlusturucu
 const KP_SAYFALAR = [ { id:'kopuk', ad:'Köpük Çağrı', ikon:'☎', svg:'telefon' }, { id:'kopukper', ad:'Köpük Personel Listesi', ikon:'👥', svg:'kisiler' } ];   // Köpük Çağrı bölümü (en alttaki script)
 const GV_SAYFALAR = [
   { id:'gv',     ad:'Günlük Veri Hazırlama', ikon:'📊', svg:'grafik' },
@@ -9509,6 +9544,139 @@ document.getElementById('gvKosulKaydet').addEventListener('click', async () => {
     ykDurum('gvKosulDurum', `✓ ${gvKosulSatir.length} kural kaydedildi.`, 'ok');
     if (gvSonuc) gvSonucCiz();
   } catch(err){ ykDurum('gvKosulDurum', '✗ ' + err.message, 'err'); }
+});
+
+/* ===== RAPOR KILAVUZU (11.12.2026) =====
+   Programların ürettiği Excel'lerin listesi: Program → Sayfa → (Sekme) → Excel. İçerik RAPOR AYARLARI > KILAVUZ sekmesinden
+   (sütunlar başlık adıyla bulunur: Program, Sayfa, Sekme, Excel, Ne verir, Nasıl alınır, Hedef). Sıra tablodaki sıradır.
+   Hedef: "program|sayfa" — program panel.html'deki id (alo144 / karne / veri), sayfa programın menü öğesi kimliği
+   (ör. alo144|vardiya, karne|uzman, veri|yoklama:gunluk, veri|proje:Vardiya / Puantaj); panel dışı için "url|adres".
+   Git →: Veri Hazırlama hedefleri burada açılır; başka program panel içindeyse panele bildirilir, tek başına açıksa
+   panel yeni sekmede o sayfayla açılır (panel.html?git=…). Yalnız okunur; hiçbir tabloya yazılmaz. */
+const KIL_SEKME = 'KILAVUZ';
+const KIL_PANEL_URL = '../alo-144/panel.html';
+const KIL = { satirlar: null, acik: new Set() };   // acik: açık bırakılan program / sayfa başlıkları (yeniden çizimde korunur)
+function kilAnahtar(v){ return String(v == null ? '' : v).trim().toLocaleUpperCase('tr-TR').replace(/\s+/g, ' '); }
+// Saf: KILAVUZ satırlarını nesnelere çevirir (başlık adıyla, büyük/küçük harf ve boşluk farkı önemsiz)
+function kilSatirlariOku(rows){
+  const h = (rows[0] || []).map(kilAnahtar);
+  const ix = ad => h.indexOf(kilAnahtar(ad));
+  const c = { program: ix('Program'), sayfa: ix('Sayfa'), sekme: ix('Sekme'), excel: ix('Excel'), ne: ix('Ne verir'), nasil: ix('Nasıl alınır'), hedef: ix('Hedef') };
+  if (c.program < 0 || c.excel < 0) throw new Error(`${KIL_SEKME} sekmesinde "Program" ve "Excel" başlıkları bulunamadı.`);
+  const al = (r, i) => i < 0 ? '' : String(r[i] == null ? '' : r[i]).trim();
+  return rows.slice(1).map(r => ({ program: al(r, c.program), sayfa: al(r, c.sayfa), sekme: al(r, c.sekme), excel: al(r, c.excel),
+    ne: al(r, c.ne), nasil: al(r, c.nasil), hedef: al(r, c.hedef) })).filter(x => x.program && x.excel);
+}
+// Saf: tablo sırasını koruyarak Program → Sayfa gruplar
+function kilGrupla(satirlar){
+  const prog = [];
+  satirlar.forEach(x => {
+    let p = prog.find(y => y.ad === x.program); if (!p){ p = { ad: x.program, sayfalar: [] }; prog.push(p); }
+    const sAd = x.sayfa || '—';
+    let s = p.sayfalar.find(y => y.ad === sAd); if (!s){ s = { ad: sAd, satirlar: [] }; p.sayfalar.push(s); }
+    s.satirlar.push(x);
+  });
+  return prog;
+}
+// Saf: "program|sayfa" çözümü
+function kilHedef(h){
+  const t = String(h || '').trim(); const i = t.indexOf('|');
+  if (i < 0) return null;
+  return { program: t.slice(0, i).trim(), sayfa: t.slice(i + 1).trim() };
+}
+function kilAramaMetni(x){ return [x.program, x.sayfa, x.sekme, x.excel, x.ne, x.nasil].join(' ').toLocaleLowerCase('tr-TR'); }
+function kilVurgu(metin, q){
+  const e = ykEsc(metin); if (!q) return e;
+  const i = metin.toLocaleLowerCase('tr-TR').indexOf(q); if (i < 0) return e;
+  return ykEsc(metin.slice(0, i)) + '<span class="kil-esles">' + ykEsc(metin.slice(i, i + q.length)) + '</span>' + ykEsc(metin.slice(i + q.length));
+}
+async function kilYukle(zorla){
+  const aralik = `'${KIL_SEKME}'!A1:Z500`;
+  if (zorla) RO.cache.delete(RO_AYAR_ID + '|' + aralik);
+  const [rows] = await roBatchGet(RO_AYAR_ID, [aralik]);
+  KIL.satirlar = kilSatirlariOku(rows || []);
+}
+async function kilSayfasi(zorla){
+  if (!userPerms.raporOlusturucu) return;
+  document.getElementById('kilAyarLink').href = `https://docs.google.com/spreadsheets/d/${RO_AYAR_ID}/edit`;
+  if (KIL.satirlar && !zorla){ kilCiz(); return; }
+  ykDurum('kilDurum', 'Kılavuz okunuyor…');
+  try {
+    await kilYukle(zorla);
+    ykDurum('kilDurum', KIL.satirlar.length ? '' : `${KIL_SEKME} sekmesi boş.`, KIL.satirlar.length ? '' : 'warn');
+  } catch(err){
+    KIL.satirlar = null;
+    ykDurum('kilDurum', '✗ ' + (/Unable to parse range|400/.test(err.message) ? `RAPOR AYARLARI'nda ${KIL_SEKME} sekmesi bulunamadı.` : err.message), 'err');
+  }
+  kilCiz();
+}
+function kilCiz(){
+  const el = document.getElementById('kilListe');
+  if (!KIL.satirlar){ el.innerHTML = ''; return; }
+  const q = document.getElementById('kilAra').value.trim().toLocaleLowerCase('tr-TR');
+  const gorunen = q ? KIL.satirlar.filter(x => kilAramaMetni(x).includes(q)) : KIL.satirlar;
+  if (!gorunen.length){ el.innerHTML = `<div class="empty">${q ? 'Aramaya uyan Excel yok.' : 'Liste boş.'}</div>`; ykDurum('kilDurum', ''); return; }
+  ykDurum('kilDurum', q ? `${gorunen.length} / ${KIL.satirlar.length} Excel` : `${KIL.satirlar.length} Excel`);
+  let html = '';
+  kilGrupla(gorunen).forEach(p => {
+    const pAnah = 'p:' + p.ad, pAcik = !!q || KIL.acik.has(pAnah);
+    const say = p.sayfalar.reduce((t, s) => t + s.satirlar.length, 0);
+    html += `<details class="kil-prog" data-anah="${ykEsc(pAnah)}"${pAcik ? ' open' : ''}><summary>${ykEsc(p.ad)} <span class="kil-sayi">${say} Excel</span></summary><div class="kil-ic">`;
+    p.sayfalar.forEach(s => {
+      const sAnah = 's:' + p.ad + '|' + s.ad, sAcik = !!q || KIL.acik.has(sAnah);
+      const sekmeVar = s.satirlar.some(x => x.sekme);
+      html += `<details class="kil-sayfa" data-anah="${ykEsc(sAnah)}"${sAcik ? ' open' : ''}><summary>${kilVurgu(s.ad, q)} <span class="kil-sayi">${s.satirlar.length}</span></summary>`;
+      html += '<table class="kil-tablo"><colgroup>' + (sekmeVar ? '<col style="width:15%">' : '') +
+        `<col style="width:${sekmeVar ? 17 : 22}%"><col style="width:${sekmeVar ? 25 : 30}%"><col><col style="width:78px"></colgroup>` +
+        '<thead><tr>' + (sekmeVar ? '<th>Sekme</th>' : '') + '<th>Excel</th><th>Ne verir</th><th>Nasıl alınır</th><th></th></tr></thead><tbody>';
+      s.satirlar.forEach(x => {
+        const i = KIL.satirlar.indexOf(x);
+        html += '<tr>' + (sekmeVar ? `<td>${kilVurgu(x.sekme, q)}</td>` : '') +
+          `<td class="kil-excel">${kilVurgu(x.excel, q)}</td><td>${kilVurgu(x.ne, q)}</td><td>${kilVurgu(x.nasil, q)}</td>` +
+          `<td class="kil-git">${kilHedef(x.hedef) ? `<button class="btn" data-kilgit="${i}" title="${ykEsc(x.program + ' › ' + x.sayfa)}">Git →</button>` : ''}</td></tr>`;
+      });
+      html += '</tbody></table></details>';
+    });
+    html += '</div></details>';
+  });
+  el.innerHTML = html;
+}
+function kilGit(x){
+  const h = kilHedef(x.hedef); if (!h) return;
+  if (h.program === 'url'){ window.open(h.sayfa, '_blank', 'noopener'); return; }
+  if (h.program === 'veri'){                                  // bu program: sayfa burada açılır
+    if (h.sayfa.startsWith('proje:')){
+      const ad = h.sayfa.slice(6);
+      if (!projeler.some(p => p.ad === ad) || !(userPerms.superYetkili || userPerms.projeler.has(ad))){ alert(`"${ad}" projesi bu hesapla açılamıyor.`); return; }
+      selectProject(ad);
+    } else if (h.sayfa.startsWith('yoklama:')){
+      const id = h.sayfa.slice(8);
+      if (!document.querySelector(`#navList [data-yoklama="${id}"]`)){ alert(`"${x.sayfa}" sayfası bu hesapla açılamıyor.`); return; }
+      ykSayfaAc(id);
+    }
+    return;
+  }
+  if (window.__panelModu){                                    // panel içinde: hedef programı panel açar
+    try { window.parent.postMessage({ kaynak: 'alo144-panel', tur: 'git', program: h.program, sayfa: h.sayfa }, '/'); } catch(e){}
+    return;
+  }
+  window.open(KIL_PANEL_URL + '?git=' + encodeURIComponent(h.program + '|' + h.sayfa), '_blank', 'noopener');   // tek başına: panel yeni sekmede
+}
+document.getElementById('kilAra').addEventListener('input', kilCiz);
+document.getElementById('kilYenile').addEventListener('click', () => kilSayfasi(true));
+document.getElementById('kilHepsiAc').addEventListener('click', () => {
+  document.querySelectorAll('#kilListe details').forEach(d => { d.open = true; KIL.acik.add(d.dataset.anah); });
+});
+document.getElementById('kilHepsiKapat').addEventListener('click', () => {
+  document.querySelectorAll('#kilListe details').forEach(d => { d.open = false; }); KIL.acik.clear();
+});
+document.getElementById('kilListe').addEventListener('toggle', e => {
+  const d = e.target; if (!d.dataset || !d.dataset.anah || document.getElementById('kilAra').value.trim()) return;
+  if (d.open) KIL.acik.add(d.dataset.anah); else KIL.acik.delete(d.dataset.anah);
+}, true);
+document.getElementById('kilListe').addEventListener('click', e => {
+  const b = e.target.closest('[data-kilgit]'); if (!b) return;
+  const x = KIL.satirlar && KIL.satirlar[+b.dataset.kilgit]; if (x) kilGit(x);
 });
 
 /* ===== PANEL KÖPRÜSÜ =====

@@ -949,7 +949,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
       <!-- ===== RAPOR KILAVUZU (11.12.2026) — hangi Excel hangi programda, hangi sayfada, nasıl alınır. İçerik RAPOR AYARLARI > KILAVUZ ===== -->
       <div id="yk-rokil" class="yk-alt" style="display:none;">
         <div class="page-title">Rapor Kılavuzu</div>
-        <div class="page-sub">Programların ürettiği Excel'ler: hangi programda, hangi sayfada, nasıl alınır. <b>Git →</b> o sayfayı açar. Liste Drive › ALO-144 › <b>RAPOR AYARLARI</b> dosyasının KILAVUZ sekmesinden okunur (<a id="kilAyarLink" target="_blank" rel="noopener">dosyayı aç</a>); satır eklemek ya da düzeltmek için kod gerekmez.</div>
+        <div class="page-sub">Programların ürettiği Excel'ler: hangi programda, hangi sayfada, nasıl alınır. <b>Git →</b> o sayfayı panelle yeni sekmede açar; bu liste burada açık kalır. Liste Drive › ALO-144 › <b>RAPOR AYARLARI</b> dosyasının KILAVUZ sekmesinden okunur (<a id="kilAyarLink" target="_blank" rel="noopener">dosyayı aç</a>); satır eklemek ya da düzeltmek için kod gerekmez.</div>
         <div class="card">
           <div class="row" style="align-items:center;">
             <input type="text" id="kilAra" placeholder="Ara: Excel adı, sayfa, ne verir…" style="min-width:320px;">
@@ -9555,6 +9555,9 @@ document.getElementById('gvKosulKaydet').addEventListener('click', async () => {
    panel yeni sekmede o sayfayla açılır (panel.html?git=…). Yalnız okunur; hiçbir tabloya yazılmaz. */
 const KIL_SEKME = 'KILAVUZ';
 const KIL_PANEL_URL = '../alo-144/panel.html';
+// GEÇİCİ (11.12.2026, Zafer): Git → her hedefi panelle YENİ SEKMEDE açar; kılavuz bu sekmede açık kalır, yan yana kontrol edilir.
+// Eski davranışa (aynı panelde geçiş) dönmek için false yap.
+const KIL_YENI_SEKME = true;
 const KIL = { satirlar: null, acik: new Set() };   // acik: açık bırakılan program / sayfa başlıkları (yeniden çizimde korunur)
 function kilAnahtar(v){ return String(v == null ? '' : v).trim().toLocaleUpperCase('tr-TR').replace(/\s+/g, ' '); }
 // Saf: KILAVUZ satırlarını nesnelere çevirir (başlık adıyla, büyük/küçük harf ve boşluk farkı önemsiz)
@@ -9644,6 +9647,7 @@ function kilCiz(){
 function kilGit(x){
   const h = kilHedef(x.hedef); if (!h) return;
   if (h.program === 'url'){ window.open(h.sayfa, '_blank', 'noopener'); return; }
+  if (KIL_YENI_SEKME){ window.open(KIL_PANEL_URL + '?git=' + encodeURIComponent(h.program + '|' + h.sayfa), '_blank', 'noopener'); return; }
   if (h.program === 'veri'){                                  // bu program: sayfa burada açılır
     if (h.sayfa.startsWith('proje:')){
       const ad = h.sayfa.slice(6);

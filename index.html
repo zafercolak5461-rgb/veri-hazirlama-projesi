@@ -482,7 +482,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           <div class="row" style="margin-top:8px;">
             <button class="btn primary" id="ykHesaplaBtn" title="Başlangıç tarihindeki günün yoklamasını hazırlar">▶ Yoklamayı Hazırla</button>
             <button class="btn" id="ykKlasorSecBtn" title="Aylık yoklama dosyalarının tutulacağı klasör; bu bilgisayarda hatırlanır">📁 Klasör Seç</button>
-            <button class="btn ok" id="ykKlasoreEkleBtn" title="Başlangıç → Bitiş arasındaki günler ayın dosyasına eklenir (sonradan girişi tamamlanan günler yenilenir); ayın dosyası yoksa oluşturulur">⬆ Aylık Dosyaya Ekle</button>
+            <button class="btn ok" id="ykKlasoreEkleBtn" title="Seçilen günlerin ayı baştan sona taranır: eksik günler eklenir, sonradan değişen günler (Staff, giriş, sebep) yenilenir; ayın dosyası yoksa oluşturulur">⬆ Aylık Dosyaya Ekle</button>
             <span id="ykKlasorBilgi" class="hint" style="margin:0;"></span>
           </div>
           <div id="ykGunlukDurum" class="status"></div>
@@ -6207,11 +6207,23 @@ async function ykAralikHesapla(bas, son, durumId){
     sn.staff = arsiv.staff.get(t) || new Map();
     if (sn.sebepsiz && sn.sebepsiz.length) sebepsiz.push(`${t} (${sn.sebepsiz.length} kişi)`);
     // Girişlerin damgası: GİRİŞ'e sonradan giriş eklenirse değişir (aylık dosyadaki gün sayfası yenilenir)
-    const zg = (girRows || []).slice(1).filter(r => r && ykTarih(r[0]) === t);
-    const damga = `${zg.length}|${[...new Set(zg.map(r => String(r[5] || '')))].sort().join(',')}|a${arsivle.eklenen.length}|s${sn.staff.size}`;   // s: Staff gelince gün yenilenir
-    gunler.push({ t, s: sn, damga });
+    gunler.push({ t, s: sn, damga: ykIcerikDamgasi(sn) });
   }
   return { ayar, gunler, atlanan, sebepsiz };
+}
+// Aylık dosyadaki gün sayfasının damgası (11.12.2026): sayfaya yazılan her değerden (özet, listeler, kişi satırları, Staff) üretilir.
+// Giriş, Staff, Drive VARDİYA'daki sebep ya da elle sebep değişince damga değişir ve gün sayfası yenilenir; hiçbir şey değişmediyse dokunulmaz.
+function ykIcerikDamgasi(s){
+  const parca = [
+    s.satirlar.map(x => [x.ad, x.planlanan, x.gerceklesen].join('/')).join(';'),
+    s.off || 0, s.toplam.planlanan, s.toplam.gerceklesen, s.kisiler.length,
+    ['Yıllık İzin','Rapor','Diğer','Sosyal Medya'].map(g => (s.listeler[g] || []).join(',')).join(';'),
+    ykKisiSirali(s).map(x => [x.sicil, x.ad, x.gorev, x.vardiya || x.planVal || x.driveVal || '', x.login || '', x.exAciklama || '',
+      x.login && s.staff ? (s.staff.get(String(x.sicil)) ?? '') : ''].join('/')).join(';')
+  ].join('|');
+  let h1 = 0x811c9dc5, h2 = 5381;
+  for (let i = 0; i < parca.length; i++){ const c = parca.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = (Math.imul(h2, 33) + c) >>> 0; }
+  return 'v2-' + h1.toString(16) + h2.toString(16) + '-' + parca.length;
 }
 // Ay / Yıl seçici: Tarih → ayın 1'i, Bitiş → ayın son günü (içinde bulunulan ayda bugün)
 (function(){
@@ -6280,7 +6292,15 @@ document.getElementById('ykKlasoreEkleBtn').addEventListener('click', async () =
     const klasor = await gvHedefOku(YK_KLASOR_ANAHTAR);
     if (!klasor) throw new Error('Önce "Klasör Seç" ile klasörü seç.');
     if (!(await gvIzin(klasor))) throw new Error('Klasöre yazma izni verilmedi.');
-    const [bas, son] = ykAralikTarihleri();
+    const [secBas, secSon] = ykAralikTarihleri();
+    if (!secBas || !secSon) throw new Error('Başlangıç ve Bitiş tarihini seç.');
+    if (ykSira(secSon) < ykSira(secBas)) throw new Error('Bitiş tarihi başlangıçtan önce olamaz.');
+    // Seçilen günlerin düştüğü ayların tamamı taranır (11.12.2026): ayın 1'inden ayın son gününe (içinde bulunulan ayda bugüne) kadar.
+    // Önceki günlerde sonradan gelen Staff, giriş ya da Drive sebebi de böylece dosyaya işlenir; değişmeyen gün sayfasına dokunulmaz.
+    const bugun = ykTarih(new Date());
+    const bas = '01' + secBas.slice(2);
+    const ayinSonu = (() => { const m = secSon.match(/^\d{2}\.(\d{2})\.(\d{4})$/); return `${ykIki(new Date(+m[2], +m[1], 0).getDate())}.${m[1]}.${m[2]}`; })();
+    const son = ykSira(ayinSonu) > ykSira(bugun) ? (ykSira(secSon) > ykSira(bugun) ? secSon : bugun) : ayinSonu;
     const r = await ykAralikHesapla(bas, son, 'ykAralikDurum');
     const aylar = new Map(); r.gunler.forEach(g => { const ad = ykAyDosyaAdi(g.t); if (!aylar.has(ad)) aylar.set(ad, []); aylar.get(ad).push(g); });
     const satirlar = [];

@@ -93,6 +93,17 @@
   .status.warn{ color:var(--accent); }
 
   .row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  /* Ay seçici ve önizleme ay başlığı (13.12.2026) */
+  .ay-bas{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .ay-say{ color:var(--dim); font-size:12.5px; }
+  .ay-chip{ font-size:12.5px; background:var(--panel2); border:1px solid var(--line); color:var(--dim); padding:6px 12px; border-radius:6px; cursor:pointer; }
+  .ay-chip:hover{ color:var(--text); }
+  .ay-chip.active{ background:var(--accent-soft); color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .ay-nav{ display:flex; align-items:center; justify-content:center; gap:14px; margin:4px 0 12px; }
+  .ay-nav .btn{ padding:6px 14px; font-size:14px; }
+  .ay-nav .btn:disabled{ opacity:.35; cursor:default; }
+  .ay-nav-ad{ font-size:16px; font-weight:700; min-width:190px; text-align:center; }
+  .ay-nav-ad small{ display:block; font-size:11.5px; font-weight:400; color:var(--dim); }
 
   table.prev{ border-collapse:collapse; width:100%; font-size:12px; margin-top:14px; }
   .ex-sepet{ display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
@@ -423,6 +434,11 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
 
       <div class="card" id="previewCard" style="display:none;">
         <h2>3. Önizleme</h2>
+        <div class="ay-nav" id="ayNav" style="display:none;">
+          <button class="btn ok" type="button" id="ayOnceki" title="Önceki ay">◀</button>
+          <div class="ay-nav-ad"><span id="ayNavAd"></span><small id="ayNavSira"></small></div>
+          <button class="btn ok" type="button" id="aySonraki" title="Sonraki ay">▶</button>
+        </div>
         <div class="hint">Turuncu vurgulu hücreler hesaplanan değerler. Kırmızı hücreler uyarı içerir (fareyle üzerine gelince açıklama görünür).</div>
         <div id="warningsBox" class="status warn"></div>
         <div class="prev-wrap"><table class="prev" id="prevTable"></table></div>
@@ -3401,6 +3417,8 @@ function selectProject(projeAdi){
   lastKaynaklarData = null;
   selectedDateRange = null;
   lastKisiKaynakli = false;
+  aySecim = null; aySonuclari = []; ayGosterilen = null;
+  { const n = document.getElementById('ayNav'); if (n) n.style.display = 'none'; }
   { const f = document.getElementById('takimFiltre'); f.innerHTML = '<option value="">Tümü</option>'; }
   { const pr = projeler.find(p => p.ad === projeAdi) || {}; document.getElementById('takimFiltreWrap').style.display = pr.kisiKaynagi && pr.takimSutunu ? '' : 'none'; }
   renderSidebar();
@@ -3419,6 +3437,51 @@ function selectProject(projeAdi){
 // Ayrıca — Çıktı Şablonu'nun Periyot Deseni "GG.AA.YYYY" ise (yani bu proje SATIR olarak
 // Tarih kullanıyor, Puantaj'daki gibi sütun değil), Sheets'e hiç tarih yazmadan, bir Ay/Yıl
 // ARALIĞI seçtirip o günleri BELLEKTE üretmek için ek bir seçici gösterir.
+// ----- Ay seçici (13.12.2026) — ALO-144 Dashboard › Gelen Arama › Aylık'taki "Görüntülenecek Ayları Seçin" ile aynı
+// davranış: Yıl listesi (Tüm Yıllar dahil), yıl değişince yalnız o yılın ayları seçili (Tüm Yıllar → hepsi), Tümünü Seç /
+// Temizle görünen aylara uygulanır, çipe tıklayınca seçilir/bırakılır. İlk açılışta yalnız içinde bulunulan ay seçili.
+function aySeciciKur(kutu, kaynakAdi, tabs, onceki){
+  const simdi = new Date(), buYil = String(simdi.getFullYear());
+  const tablar = [...tabs].sort((a, b) => aySirasi(b) - aySirasi(a));   // en yeni ay başta
+  const buAy = tablar.find(t => { const c = aySekmeCoz(t); return c.yil === simdi.getFullYear() && c.ay === simdi.getMonth() + 1; });
+  const yillar = [...new Set(tablar.map(t => String(aySekmeCoz(t).yil)))];
+  aySecim = { kaynakAdi, tablar, secili: new Set([buAy || tablar[0]]), yil: yillar.includes(buYil) ? buYil : 'all' };
+  if (onceki && onceki.kaynakAdi === kaynakAdi){
+    const kalan = [...onceki.secili].filter(t => tablar.includes(t));
+    if (kalan.length) aySecim.secili = new Set(kalan);
+    if (onceki.yil === 'all' || yillar.includes(onceki.yil)) aySecim.yil = onceki.yil;
+  }
+  const card = document.getElementById('kaynakSecimCard');
+  card.querySelector('h2').textContent = '1. Ayları Seç';
+  card.querySelector('.hint').textContent = `${kaynakAdi} — her seçilen ay Excel'de kendi sayfasında olur.`;
+  kutu.className = 'ay-secici';
+  kutu.innerHTML = `<div class="ay-bas">
+      <select id="aySecYil"><option value="all">Tüm Yıllar</option>${yillar.map(y => `<option value="${y}">${y}</option>`).join('')}</select>
+      <button class="btn" type="button" id="aySecTumu">Tümünü Seç</button>
+      <button class="btn" type="button" id="aySecTemizle">Temizle</button>
+      <span class="ay-say" id="aySecSay"></span></div>
+    <div class="row" id="aySecCipler" style="gap:6px;"></div>`;
+  document.getElementById('aySecYil').value = aySecim.yil;
+  const gorunen = () => aySecim.yil === 'all' ? aySecim.tablar : aySecim.tablar.filter(t => String(aySekmeCoz(t).yil) === aySecim.yil);
+  const ciz = () => {
+    document.getElementById('aySecCipler').innerHTML = gorunen().map(t => { const c = aySekmeCoz(t);
+      return `<button type="button" class="ay-chip${aySecim.secili.has(t) ? ' active' : ''}" data-ay="${ykEsc(t)}">${AY_GORUNEN[c.ay - 1]} ${c.yil}</button>`; }).join('');
+    document.getElementById('aySecSay').textContent = `${aySecim.secili.size} ay seçili`;
+    ayGosterilen = null;   // seçim değişti: sonraki Hesapla son ayı gösterir
+  };
+  document.getElementById('aySecYil').addEventListener('change', e => {
+    aySecim.yil = e.target.value; aySecim.secili = new Set(gorunen()); ciz();
+  });
+  document.getElementById('aySecTumu').addEventListener('click', () => { gorunen().forEach(t => aySecim.secili.add(t)); ciz(); });
+  document.getElementById('aySecTemizle').addEventListener('click', () => { gorunen().forEach(t => aySecim.secili.delete(t)); ciz(); });
+  document.getElementById('aySecCipler').addEventListener('click', e => {
+    const b = e.target.closest('[data-ay]'); if (!b) return;
+    const t = b.dataset.ay; if (aySecim.secili.has(t)) aySecim.secili.delete(t); else aySecim.secili.add(t); ciz();
+  });
+  ciz();
+  resolvedTabs[kaynakAdi] = [...aySecim.secili][0];
+}
+
 let selectedDateRange = null; // { startYear, startMonth, endYear, endMonth } ya da null
 function renderKaynakSecim(){
   const card = document.getElementById('kaynakSecimCard');
@@ -3431,6 +3494,8 @@ function renderKaynakSecim(){
 
   if (!dynamicOnes.length && !fileOnes.length && !isDateRowMode){ card.style.display = 'none'; return; }
   card.style.display = 'block';
+  card.querySelector('h2').textContent = '1. Kaynak Sekmelerini Seç';
+  card.querySelector('.hint').textContent = 'Bu projenin bazı kaynakları için hangi sekmenin kullanılacağı her seferinde seçilir (örn. hangi ay).';
 
   const now = new Date();
   if (isDateRowMode && !selectedDateRange){
@@ -3476,10 +3541,17 @@ function renderKaynakSecim(){
     });
   }
 
+  const projeSatiri = projeler.find(p => p.ad === currentProject) || {};
+  const oncekiAySecim = aySecim; aySecim = null;   // yeniden çizimde (ayarları yenile) seçim korunur
   dynamicOnes.forEach(async k => {
     const sel = row.querySelector(`[data-kaynak-select="${k.kaynakAdi}"]`);
     try {
       const tabs = await getSheetTabNames(k.sheetId);
+      // Kişi listesi kaynağı (puantaj) ve bütün sekmeleri "AY-YIL" ise: çoklu ay seçici (13.12.2026)
+      if (!aySecim && projeSatiri.kisiKaynagi === k.kaynakAdi && !isDateRowMode && tabs.length && tabs.every(t => aySekmeCoz(t))){
+        aySeciciKur(sel.parentElement, k.kaynakAdi, tabs, oncekiAySecim);
+        return;
+      }
       sel.innerHTML = tabs.map(t => `<option value="${t}">${t}</option>`).join('');
       if (tabs.length) resolvedTabs[k.kaynakAdi] = tabs[0];
     } catch (err){ sel.innerHTML = '<option value="">Hata</option>'; }
@@ -3517,103 +3589,160 @@ let lastKaynaklarData = null;   // { kaynakAdi: { header, keyCol, byKey, rows } 
 let lastKaynaklarConfig = null; // bu projenin Kaynaklar satırları (compute anındaki)
 
 document.getElementById('takimFiltre').addEventListener('change', () => document.getElementById('computeBtn').click());
+
+// ----- Çoklu ay (13.12.2026): kişi listesi kaynaktan kurulan projede (puantaj) sekmeleri "AY-YIL" olan kaynak için
+// açılır liste yerine ay seçici; seçilen her ay ayrı hesaplanır, önizlemede oklarla gezilir, Excel'de her ay kendi sayfası.
+const AY_SEKME_ADLARI = ['OCAK','ŞUBAT','MART','NİSAN','MAYIS','HAZİRAN','TEMMUZ','AĞUSTOS','EYLÜL','EKİM','KASIM','ARALIK'];
+const AY_GORUNEN = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
+function aySekmeCoz(t){   // "ŞUBAT-2026" → { yil:2026, ay:2 }; değilse null
+  const m = String(t || '').trim().toLocaleUpperCase('tr-TR').match(/^([A-ZÇĞİÖŞÜ]+)-(\d{4})$/);
+  if (!m) return null;
+  const ay = AY_SEKME_ADLARI.indexOf(m[1]) + 1;
+  return ay ? { yil: Number(m[2]), ay } : null;
+}
+function aySirasi(t){ const c = aySekmeCoz(t); return c ? c.yil * 12 + c.ay : 0; }
+let aySecim = null;      // { kaynakAdi, tablar:[sekme], secili:Set<sekme>, yil:'all'|'2026' } — ay seçici açıksa
+let aySonuclari = [];    // [{ tab, result, kaynaklarData, kaynaklar }] — son Hesapla'nın ayları (sıralı)
+let ayGosterilen = null; // önizlemede gösterilen ayın sekmesi (yeniden hesaplamada korunur; ay seçimi değişince sıfırlanır)
+
+// Tek dönemin hesabı (dinamik sekmeler resolvedTabs'tan). oku: aynı Hesapla içinde aynı aralığı bir kez okur.
+async function projeHesapla(takimSecili, oku){
+  const kaynaklar = kaynaklarConfigAll.filter(k => k.proje === currentProject);
+  const hesaplamalar = hesaplamalarConfigAll.filter(h => h.proje === currentProject);
+  if (!kaynaklar.length) throw new Error('Bu proje için "Kaynaklar" sekmesinde hiç satır tanımlı değil.');
+  const anahtarAdi = (projeler.find(p => p.ad === currentProject) || {}).anahtarAdi || 'Sicil';
+
+  const kaynaklarData = {};
+  for (const k of kaynaklar){
+    let rows;
+    if (k.tip === 'YuklenenDosya'){
+      rows = uploadedKaynakData[k.kaynakAdi];
+      if (!rows) throw new Error(`"${k.kaynakAdi}" için henüz bir dosya yüklemedin.`);
+    } else {
+      const tab = (!k.sekmeAdi || k.sekmeAdi.startsWith('(')) ? resolvedTabs[k.kaynakAdi] : k.sekmeAdi;
+      if (!tab) throw new Error(`"${k.kaynakAdi}" için sekme seçilmedi.`);
+      rows = await oku(k.sheetId, `'${tab}'!A1:BZ5000`);
+    }
+    kaynaklarData[k.kaynakAdi] = indexKaynak(rows, anahtarAdi);
+  }
+
+  const ciktiCfg = kaynaklar.find(k => k.rolu === 'Çıktı Şablonu');
+  if (!ciktiCfg) throw new Error('Bu projede "Çıktı Şablonu" rolünde bir kaynak tanımlı değil.');
+  const ciktiKaynakData = kaynaklarData[ciktiCfg.kaynakAdi];
+
+  let ciktiRows;
+  if (isDatePeriyot(ciktiCfg.periyotDeseni)){
+    // Tarih SATIR bazlı çıktı — Sheets'e hiç yazmadan, seçtiğin Ay/Yıl aralığının
+    // günlerini BELLEKTE üretiyoruz. Sadece Çıktı Şablonu'nun BAŞLIK satırı kullanılır.
+    if (!selectedDateRange) throw new Error('Önce "Kaynak Sekmelerini Seç" bölümünden bir Tarih Aralığı belirle.');
+    const { startYear, startMonth, endYear, endMonth } = selectedDateRange;
+    if (startYear > endYear || (startYear === endYear && startMonth > endMonth)) throw new Error('Tarih Aralığı: başlangıç, bitişten sonra olamaz.');
+    const totalMonths = (endYear - startYear) * 12 + (endMonth - startMonth) + 1;
+    if (totalMonths > 60) throw new Error('Tarih Aralığı çok geniş (60 aydan fazla) — daha dar bir aralık seç.');
+    const header = ciktiKaynakData.header;
+    const keyCol = findKeyCol(header, anahtarAdi);
+    if (keyCol === -1) throw new Error(`Çıktı Şablonu kaynağında "${anahtarAdi}" başlığı bulunamadı.`);
+    const dateFormat = detectDatePeriyotFormat(ciktiCfg.periyotDeseni);
+    const genRows = generateDateRows(header.length, keyCol, startYear, startMonth, endYear, endMonth, dateFormat);
+    ciktiRows = [header, ...genRows];
+  } else {
+    ciktiRows = ciktiKaynakData.header.length
+      ? [ciktiKaynakData.header, ...ciktiKaynakData.rows]
+      : [];
+  }
+
+  // Kişi listesi kaynaktan (Projeler E): o ayın sekmesindeki kişiler + takım lideri seçimi
+  const proje = projeler.find(p => p.ad === currentProject) || {};
+  let kisiUyarilar = [], kisiKaynakli = false, takimlar = [];
+  if (proje.kisiKaynagi && !isDatePeriyot(ciktiCfg.periyotDeseni)){
+    const src = kaynaklarData[proje.kisiKaynagi];
+    if (!src) throw new Error(`Projeler > Kişi Listesi Kaynağı "${proje.kisiKaynagi}" bu projenin Kaynaklar'ında yok.`);
+    if (src.keyCol === -1) throw new Error(`"${proje.kisiKaynagi}" kaynağında "${anahtarAdi}" başlığı bulunamadı.`);
+    const kl = kisiListesiKur(ciktiKaynakData, src, proje, takimSecili);
+    ciktiRows = kl.rows; kisiUyarilar = kl.uyarilar; kisiKaynakli = true; takimlar = kl.takimlar;
+  }
+
+  // Ay 30 (Şubat'ta 28/29) gün çekiyorsa şablondaki fazla gün sütunları (31…) çıktıya hiç girmez (30.11.2026).
+  // Yalnız kişi listesi kaynaktan kurulan projelerde (puantaj): orada "Sheets'e Yaz" kapalı, sütun kaydırmak güvenli.
+  let atilanKolonlar = [];
+  if (kisiKaynakli && ciktiRows.length){
+    atilanKolonlar = ayDisiGunKolonlari(ciktiRows[0], kaynaklar, kaynaklarData);
+    if (atilanKolonlar.length){
+      const at = new Set(atilanKolonlar);
+      ciktiRows = ciktiRows.map(row => (row || []).filter((_, i) => !at.has(i)));
+    }
+  }
+  const result = computeGeneric(kaynaklarData, kaynaklar, hesaplamalar, ciktiRows, anahtarAdi);
+  result.warnings.unshift(...kisiUyarilar);
+  result.atilanKolonlar = atilanKolonlar;
+  result.hucreBicim = atilanKolonlar.length ? hucreBicimKaydir(hucreBazliBicim, atilanKolonlar) : hucreBazliBicim;
+  result.genislik = atilanKolonlar.length ? genislikKaydir(sutunGenislikleri, atilanKolonlar) : sutunGenislikleri;
+  // Vardiya Düzenleme: panelden boyanan hücrelerin renkleri (önizleme + Excel)
+  if (vdAktifMi()){
+    try { await vdKayitYukle(); } catch (e){ result.warnings.push('Vardiya düzenleme kayıtları okunamadı: ' + e.message); }
+    const vr = vdRenkHaritasi(result, kaynaklarData, kaynaklar);
+    result.vdRenk = vr.harita;
+    result.warnings.push(...vr.uyari);
+  }
+  return { result, kaynaklarData, kaynaklar, takimlar, kisiKaynakli };
+}
+
+// Önizlemede i. ayı göster: ekranın geri kalanı (Excel, Vardiya Düzenleme, Karşılaştırma) gösterilen ayla çalışır.
+function ayGoster(i){
+  const s = aySonuclari[i]; if (!s) return;
+  if (aySecim && s.tab) resolvedTabs[aySecim.kaynakAdi] = s.tab;
+  ayGosterilen = s.tab;
+  lastComputeResult = s.result; lastKaynaklarData = s.kaynaklarData; lastKaynaklarConfig = s.kaynaklar;
+  const nav = document.getElementById('ayNav');
+  nav.style.display = s.tab ? '' : 'none';
+  if (s.tab){
+    document.getElementById('ayNavAd').textContent = s.tab;
+    document.getElementById('ayNavSira').textContent = aySonuclari.length > 1 ? `${i + 1} / ${aySonuclari.length} ay` : '';
+    document.getElementById('ayOnceki').disabled = i <= 0;
+    document.getElementById('aySonraki').disabled = i >= aySonuclari.length - 1;
+  }
+  renderPreview(s.result);
+}
+function ayGosterilenSira(){ return Math.max(0, aySonuclari.findIndex(s => s.tab === ayGosterilen)); }
+document.getElementById('ayOnceki').addEventListener('click', () => ayGoster(ayGosterilenSira() - 1));
+document.getElementById('aySonraki').addEventListener('click', () => ayGoster(ayGosterilenSira() + 1));
+
 document.getElementById('computeBtn').addEventListener('click', async () => {
   const statusEl = document.getElementById('computeStatus');
   if (!currentProject){ statusEl.textContent = '✗ Önce sol menüden bir proje seç.'; statusEl.className = 'status err'; return; }
   statusEl.textContent = 'Veriler okunuyor…';
   statusEl.className = 'status';
   document.getElementById('previewCard').style.display = 'none';
+  const onbellek = new Map();
+  const oku = (id, aralik) => { const a = id + '|' + aralik; if (!onbellek.has(a)) onbellek.set(a, getSheetValues(id, aralik)); return onbellek.get(a); };
   try {
-    const kaynaklar = kaynaklarConfigAll.filter(k => k.proje === currentProject);
-    const hesaplamalar = hesaplamalarConfigAll.filter(h => h.proje === currentProject);
-    if (!kaynaklar.length) throw new Error('Bu proje için "Kaynaklar" sekmesinde hiç satır tanımlı değil.');
-    const anahtarAdi = (projeler.find(p => p.ad === currentProject) || {}).anahtarAdi || 'Sicil';
-
-    const kaynaklarData = {};
-    for (const k of kaynaklar){
-      let rows;
-      if (k.tip === 'YuklenenDosya'){
-        rows = uploadedKaynakData[k.kaynakAdi];
-        if (!rows) throw new Error(`"${k.kaynakAdi}" için henüz bir dosya yüklemedin.`);
-      } else {
-        const tab = (!k.sekmeAdi || k.sekmeAdi.startsWith('(')) ? resolvedTabs[k.kaynakAdi] : k.sekmeAdi;
-        if (!tab) throw new Error(`"${k.kaynakAdi}" için sekme seçilmedi.`);
-        rows = await getSheetValues(k.sheetId, `'${tab}'!A1:BZ5000`);
-      }
-      kaynaklarData[k.kaynakAdi] = indexKaynak(rows, anahtarAdi);
+    const fSel = document.getElementById('takimFiltre'), secili = fSel.value;
+    const aylar = aySecim ? [...aySecim.secili].sort((x, y) => aySirasi(x) - aySirasi(y)) : [null];
+    if (!aylar.length) throw new Error('En az bir ay seç.');
+    const sonuclar = [], takimlar = new Set();
+    let kisiKaynakli = false;
+    for (let i = 0; i < aylar.length; i++){
+      if (aylar[i]){ resolvedTabs[aySecim.kaynakAdi] = aylar[i]; if (aylar.length > 1) statusEl.textContent = `Hesaplanıyor… (${aylar[i]}, ${i + 1}/${aylar.length})`; }
+      const h = await projeHesapla(secili, oku);
+      h.takimlar.forEach(t => takimlar.add(t)); kisiKaynakli = h.kisiKaynakli;
+      sonuclar.push({ tab: aylar[i], result: h.result, kaynaklarData: h.kaynaklarData, kaynaklar: h.kaynaklar });
     }
-
-    const ciktiCfg = kaynaklar.find(k => k.rolu === 'Çıktı Şablonu');
-    if (!ciktiCfg) throw new Error('Bu projede "Çıktı Şablonu" rolünde bir kaynak tanımlı değil.');
-    const ciktiKaynakData = kaynaklarData[ciktiCfg.kaynakAdi];
-
-    let ciktiRows;
-    if (isDatePeriyot(ciktiCfg.periyotDeseni)){
-      // Tarih SATIR bazlı çıktı — Sheets'e hiç yazmadan, seçtiğin Ay/Yıl aralığının
-      // günlerini BELLEKTE üretiyoruz. Sadece Çıktı Şablonu'nun BAŞLIK satırı kullanılır.
-      if (!selectedDateRange) throw new Error('Önce "Kaynak Sekmelerini Seç" bölümünden bir Tarih Aralığı belirle.');
-      const { startYear, startMonth, endYear, endMonth } = selectedDateRange;
-      if (startYear > endYear || (startYear === endYear && startMonth > endMonth)) throw new Error('Tarih Aralığı: başlangıç, bitişten sonra olamaz.');
-      const totalMonths = (endYear - startYear) * 12 + (endMonth - startMonth) + 1;
-      if (totalMonths > 60) throw new Error('Tarih Aralığı çok geniş (60 aydan fazla) — daha dar bir aralık seç.');
-      const header = ciktiKaynakData.header;
-      const keyCol = findKeyCol(header, anahtarAdi);
-      if (keyCol === -1) throw new Error(`Çıktı Şablonu kaynağında "${anahtarAdi}" başlığı bulunamadı.`);
-      const dateFormat = detectDatePeriyotFormat(ciktiCfg.periyotDeseni);
-      const genRows = generateDateRows(header.length, keyCol, startYear, startMonth, endYear, endMonth, dateFormat);
-      ciktiRows = [header, ...genRows];
-    } else {
-      ciktiRows = ciktiKaynakData.header.length
-        ? [ciktiKaynakData.header, ...ciktiKaynakData.rows]
-        : [];
-    }
-
-    // Kişi listesi kaynaktan (Projeler E): o ayın sekmesindeki kişiler + takım lideri seçimi
+    // Takım Lideri listesi: seçilen ayların hepsindeki takımlar
     const proje = projeler.find(p => p.ad === currentProject) || {};
-    let kisiUyarilar = [];
-    lastKisiKaynakli = false;
-    if (proje.kisiKaynagi && !isDatePeriyot(ciktiCfg.periyotDeseni)){
-      const src = kaynaklarData[proje.kisiKaynagi];
-      if (!src) throw new Error(`Projeler > Kişi Listesi Kaynağı "${proje.kisiKaynagi}" bu projenin Kaynaklar'ında yok.`);
-      if (src.keyCol === -1) throw new Error(`"${proje.kisiKaynagi}" kaynağında "${anahtarAdi}" başlığı bulunamadı.`);
-      const fSel = document.getElementById('takimFiltre');
-      const kl = kisiListesiKur(ciktiKaynakData, src, proje, fSel.value);
-      ciktiRows = kl.rows; kisiUyarilar = kl.uyarilar; lastKisiKaynakli = true;
-      if (proje.takimSutunu){
-        const secili = fSel.value;
-        fSel.innerHTML = '<option value="">Tümü</option>' + kl.takimlar.map(t => `<option${t === secili ? ' selected' : ''}>${ykEsc(t)}</option>`).join('');
-        if (secili && !kl.takimlar.includes(secili)){ fSel.value = ''; kisiUyarilar.push(`"${secili}" bu ayın takım listesinde yok; Tümü gösterildi — yeniden hesapla.`); }
-      }
+    if (kisiKaynakli && proje.takimSutunu){
+      const l = [...takimlar].sort((x, y) => x.localeCompare(y, 'tr'));
+      fSel.innerHTML = '<option value="">Tümü</option>' + l.map(t => `<option${t === secili ? ' selected' : ''}>${ykEsc(t)}</option>`).join('');
+      if (secili && !takimlar.has(secili)){ fSel.value = ''; sonuclar.forEach(s => s.result.warnings.unshift(`"${secili}" seçilen ayların takım listesinde yok; Tümü gösterildi — yeniden hesapla.`)); }
     }
     document.getElementById('takimFiltreWrap').style.display = proje.kisiKaynagi && proje.takimSutunu ? '' : 'none';
-
-    // Ay 30 (Şubat'ta 28/29) gün çekiyorsa şablondaki fazla gün sütunları (31…) çıktıya hiç girmez (30.11.2026).
-    // Yalnız kişi listesi kaynaktan kurulan projelerde (puantaj): orada "Sheets'e Yaz" kapalı, sütun kaydırmak güvenli.
-    let atilanKolonlar = [];
-    if (lastKisiKaynakli && ciktiRows.length){
-      atilanKolonlar = ayDisiGunKolonlari(ciktiRows[0], kaynaklar, kaynaklarData);
-      if (atilanKolonlar.length){
-        const at = new Set(atilanKolonlar);
-        ciktiRows = ciktiRows.map(row => (row || []).filter((_, i) => !at.has(i)));
-      }
-    }
-    const result = computeGeneric(kaynaklarData, kaynaklar, hesaplamalar, ciktiRows, anahtarAdi);
-    result.warnings.unshift(...kisiUyarilar);
-    result.atilanKolonlar = atilanKolonlar;
-    result.hucreBicim = atilanKolonlar.length ? hucreBicimKaydir(hucreBazliBicim, atilanKolonlar) : hucreBazliBicim;
-    result.genislik = atilanKolonlar.length ? genislikKaydir(sutunGenislikleri, atilanKolonlar) : sutunGenislikleri;
-    // Vardiya Düzenleme: panelden boyanan hücrelerin renkleri (önizleme + Excel)
-    if (vdAktifMi()){
-      try { await vdKayitYukle(); } catch (e){ result.warnings.push('Vardiya düzenleme kayıtları okunamadı: ' + e.message); }
-      const vr = vdRenkHaritasi(result, kaynaklarData, kaynaklar);
-      result.vdRenk = vr.harita;
-      result.warnings.push(...vr.uyari);
-    }
-    lastComputeResult = result;
-    lastKaynaklarData = kaynaklarData;
-    lastKaynaklarConfig = kaynaklar;
-    renderPreview(result);
-    statusEl.textContent = `✓ Hesaplandı (${result.results.length} satır). Aşağıda önizleyip onaylayabilirsin.`;
+    lastKisiKaynakli = kisiKaynakli;
+    aySonuclari = sonuclar;
+    const g = sonuclar.findIndex(s => s.tab && s.tab === ayGosterilen);
+    ayGoster(g >= 0 ? g : sonuclar.length - 1);   // ilk hesapta son ay
+    const satir = sonuclar.reduce((t, s) => t + s.result.results.length, 0);
+    statusEl.textContent = sonuclar.length > 1
+      ? `✓ ${sonuclar.length} ay hesaplandı (${satir} satır). Önizlemede ◀ ▶ ile aylar arasında geçebilirsin.`
+      : `✓ Hesaplandı (${satir} satır). Aşağıda önizleyip onaylayabilirsin.`;
     statusEl.className = 'status ok';
   } catch (err){
     statusEl.textContent = '✗ ' + err.message;
@@ -3919,9 +4048,11 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
   statusEl.textContent = 'Excel hazırlanıyor…';
   statusEl.className = 'status';
   try {
-    const result = lastComputeResult;
+    // Çoklu ay (13.12.2026): ay seçici açıksa son Hesapla'nın bütün ayları, her ay kendi sayfasında (toplu sayfa yok)
+    const sonuclar = (aySecim && aySonuclari.length) ? aySonuclari
+      : [{ tab: null, result: lastComputeResult, kaynaklarData: lastKaynaklarData, kaynaklar: lastKaynaklarConfig }];
+    const coklu = sonuclar.length > 1;
     const kaynaklar = lastKaynaklarConfig;
-    const kaynaklarData = lastKaynaklarData;
     const rawCfg = kaynaklar.find(k => k.rolu === 'Kaynak' && k.periyotDeseni.trim() !== '');
     const dictCfg = kaynaklar.find(k => k.rolu === 'Kaynak' && k.periyotDeseni.trim() === '');
     const hesaplamalar = hesaplamalarConfigAll.filter(h => h.proje === currentProject && h.aktif);
@@ -3934,139 +4065,174 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
     wb.lastModifiedBy = 'Zafer Çolak';
 
     // 1) Her "Kaynak" rolündeki veriyi OLDUĞU GİBİ kopyala — formüllerin canlı referans vereceği yer.
+    //    Çoklu ayda dönemli kaynak (ör. VARDIYA) her ay için ayrı sayfa ("VARDIYA ŞUBAT-2026"), diğerleri bir kez.
+    const kaynakSayfalari = [], ayliKaynaklar = [];
     kaynaklar.filter(k => k.rolu === 'Kaynak').forEach(k => {
-      const kd = kaynaklarData[k.kaynakAdi];
-      const sheet = wb.addWorksheet(sanitizeSheetName(k.kaynakAdi));
-      const fullRows = [kd.header, ...kd.rows];
-      fullRows.forEach((row, ri) => { sheet.getRow(ri + 1).values = row; });
-    });
-
-    // 2) Ana Çıktı sayfası.
-    const ws = wb.addWorksheet(sanitizeSheetName(currentProject || 'Cikti'));
-    const headerRow = ws.getRow(1);
-    result.columns.forEach(c => {
-      const cell = headerRow.getCell(c.col + 1);
-      cell.value = coerceNumberIfNumeric(c.label);
-      applyCellStyle(cell, formatState.baslikPerCol[normalizeLabelKey(c.label)] || formatState.baslik);
-    });
-
-    result.results.forEach((r, ri) => {
-      const origRow = result.dataRows[r.rowIndex];
-      const excelRowNum = ri + 2;
-      const excelRow = ws.getRow(excelRowNum);
-      const ctx = { result, kaynaklar, kaynaklarData, sabitler, excelRowNum };
-
-      result.columns.forEach(c => {
-        const cell = excelRow.getCell(c.col + 1);
-        if (c.kind === 'day'){
-          const dc = result.dayCols.find(d => d.col === c.col);
-          let formula = null;
-          if (gunlerHesaplama && rawCfg && gunlerHesaplama.aktarimTuru !== 'Değer'){
-            // "GÜNLER" satırı tanımlı ve Formüllü ise SENİN yazdığın formül Excel'e çevrilir.
-            formula = buildDayExcelFormulaCustom(gunlerHesaplama.formul, rawCfg, kaynaklarData, result.ciktiKeyCol, dc, excelRowNum);
-          } else if (!gunlerHesaplama && rawCfg && rawCfg.aktarimTuru !== 'Değer'){
-            // "GÜNLER" satırı tanımlı DEĞİLSE eski otomatik VLOOKUP+sözlük davranışı (geriye dönük uyum).
-            formula = buildDayExcelFormula(rawCfg, dictCfg, kaynaklarData[rawCfg.kaynakAdi], result.ciktiKeyCol, dc, excelRowNum);
-          }
-          cell.value = formula ? { formula } : (r.updates[c.col] ?? null);
-        } else if (c.kind === 'hesaplama'){
-          const h = hesaplamaByLabel.get(c.label);
-          if (h && h.aktarimTuru === 'Formüllü'){
-            const formula = buildExcelFormulaForRow(h.formul, ctx);
-            cell.value = formula ? { formula } : (r.updates[c.col] ?? null);
-          } else {
-            cell.value = r.updates[c.col] ?? null;
-          }
-        } else {
-          const val = coerceNumberIfNumeric(origRow[c.col]);
-          cell.value = (val === undefined || val === null) ? null : val;
-        }
-        applyCellStyle(cell, formatState.veriPerCol[normalizeLabelKey(c.label)] || formatState.veri);
-        // Hesaplamalar'da bu sütun için (F sütunu) bir Sayı Formatı tanımlıysa, genel
-        // "Veri Satırları" biçiminin ÜZERİNE yazılır — her sütun kendi formatını (yüzde,
-        // saat, tam sayı) alabilsin diye.
-        if (c.kind === 'hesaplama'){
-          const h = hesaplamaByLabel.get(c.label);
-          if (h && h.sayiFormat) cell.numFmt = h.sayiFormat;
-        }
+      const ayli = coklu && k.periyotDeseni.trim() !== '';
+      if (ayli) ayliKaynaklar.push(k.kaynakAdi);
+      const parcalar = ayli ? sonuclar.map(x => ({ ad: sanitizeSheetName(`${k.kaynakAdi} ${x.tab}`), kd: x.kaynaklarData[k.kaynakAdi] }))
+        : [{ ad: sanitizeSheetName(k.kaynakAdi), kd: sonuclar[sonuclar.length - 1].kaynaklarData[k.kaynakAdi] }];
+      parcalar.forEach(pc => {
+        const sheet = wb.addWorksheet(pc.ad);
+        const fullRows = [pc.kd.header, ...pc.kd.rows];
+        fullRows.forEach((row, ri) => { sheet.getRow(ri + 1).values = row; });
+        kaynakSayfalari.push(sheet);
       });
     });
 
-    // Vardiya Düzenleme renkleri: hücreye sabit dolgu + en yüksek öncelikli koşullu biçim
-    // (şablondaki gün kuralları aynı hücreyi boyasa bile seçtiğin renk görünsün).
-    let vdOncelik = 1;
-    if (result.vdRenk && result.vdRenk.size){
+    // 2) Ana Çıktı sayfası — her ay için bir tane (ay seçicide sayfa adı sekmenin adı, ör. ŞUBAT-2026).
+    const ciktiSayfalari = [];
+    for (let si = 0; si < sonuclar.length; si++){
+      const { result, kaynaklarData, tab } = sonuclar[si];
+      const ws = wb.addWorksheet(sanitizeSheetName(tab || currentProject || 'Cikti'));
+      ciktiSayfalari.push(ws);
+      const headerRow = ws.getRow(1);
+      result.columns.forEach(c => {
+        const cell = headerRow.getCell(c.col + 1);
+        cell.value = coerceNumberIfNumeric(c.label);
+        applyCellStyle(cell, formatState.baslikPerCol[normalizeLabelKey(c.label)] || formatState.baslik);
+      });
+
       result.results.forEach((r, ri) => {
-        result.dayCols.forEach(dc => {
-          const vr = result.vdRenk.get(`${r.rowIndex}|${dc.col}`);
-          if (!vr) return;
-          const ref = `${colNumToA1(dc.col)}${ri + 2}`;
-          const bg = vr.renk ? hexToArgb(vr.renk) : '', fg = vr.yazi ? hexToArgb(vr.yazi) : '';
-          const cell = ws.getCell(ref);
-          const stil = {};
-          if (bg){ cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } }; stil.fill = { type: 'pattern', pattern: 'solid', bgColor: { argb: bg } }; }
-          if (fg){ cell.font = Object.assign({}, cell.font || {}, { color: { argb: fg } }); stil.font = { color: { argb: fg } }; }
-          ws.addConditionalFormatting({ ref, rules: [{ type: 'expression', formulae: ['TRUE'], priority: vdOncelik++, style: stil }] });
+        const origRow = result.dataRows[r.rowIndex];
+        const excelRowNum = ri + 2;
+        const excelRow = ws.getRow(excelRowNum);
+        const ctx = { result, kaynaklar, kaynaklarData, sabitler, excelRowNum };
+
+        result.columns.forEach(c => {
+          const cell = excelRow.getCell(c.col + 1);
+          if (c.kind === 'day'){
+            const dc = result.dayCols.find(d => d.col === c.col);
+            let formula = null;
+            if (gunlerHesaplama && rawCfg && gunlerHesaplama.aktarimTuru !== 'Değer'){
+              // "GÜNLER" satırı tanımlı ve Formüllü ise SENİN yazdığın formül Excel'e çevrilir.
+              formula = buildDayExcelFormulaCustom(gunlerHesaplama.formul, rawCfg, kaynaklarData, result.ciktiKeyCol, dc, excelRowNum);
+            } else if (!gunlerHesaplama && rawCfg && rawCfg.aktarimTuru !== 'Değer'){
+              // "GÜNLER" satırı tanımlı DEĞİLSE eski otomatik VLOOKUP+sözlük davranışı (geriye dönük uyum).
+              formula = buildDayExcelFormula(rawCfg, dictCfg, kaynaklarData[rawCfg.kaynakAdi], result.ciktiKeyCol, dc, excelRowNum);
+            }
+            cell.value = formula ? { formula } : (r.updates[c.col] ?? null);
+          } else if (c.kind === 'hesaplama'){
+            const h = hesaplamaByLabel.get(c.label);
+            if (h && h.aktarimTuru === 'Formüllü'){
+              const formula = buildExcelFormulaForRow(h.formul, ctx);
+              cell.value = formula ? { formula } : (r.updates[c.col] ?? null);
+            } else {
+              cell.value = r.updates[c.col] ?? null;
+            }
+          } else {
+            const val = coerceNumberIfNumeric(origRow[c.col]);
+            cell.value = (val === undefined || val === null) ? null : val;
+          }
+          applyCellStyle(cell, formatState.veriPerCol[normalizeLabelKey(c.label)] || formatState.veri);
+          // Hesaplamalar'da bu sütun için (F sütunu) bir Sayı Formatı tanımlıysa, genel
+          // "Veri Satırları" biçiminin ÜZERİNE yazılır — her sütun kendi formatını (yüzde,
+          // saat, tam sayı) alabilsin diye.
+          if (c.kind === 'hesaplama'){
+            const h = hesaplamaByLabel.get(c.label);
+            if (h && h.sayiFormat) cell.numFmt = h.sayiFormat;
+          }
         });
       });
-    }
-    applyKosulluBicimlendirme(ws, result, result.results.length, vdOncelik);
 
-    // Elle boyanmış (kuralsız) hücreleri, içe aktarılan şablondan AYNI pozisyona geri uygula
-    // — koşullu biçimlendirmenin yakalayamadığı statik renkler için.
-    const maxOutputCol = result.columns.reduce((m, c) => Math.max(m, c.col + 1), 0);
-    const hucreBicimCikti = result.hucreBicim !== undefined ? result.hucreBicim : hucreBazliBicim;
-    const genislikCikti = result.genislik !== undefined ? result.genislik : sutunGenislikleri;
-    if (hucreBicimCikti){
-      applyFullCellFormat(ws, hucreBicimCikti, result.results.length + 1, maxOutputCol);
-    }
-    if (genislikCikti){
-      applyColumnWidths(ws, genislikCikti, maxOutputCol);
-    }
-
-    // "Excel Tablosu olarak oluştur" işaretliyse — TÜM biçimlendirme (başlık/veri rengi,
-    // koşullu biçimlendirme, hücre-bazlı biçim) bittikten SONRA, en son adım olarak tabloya
-    // çeviriyoruz (test edildi: bu sıra renklere/kurallara dokunmuyor). Hiçbir sütun için
-    // Toplam/Ortalama/Maks/Min ÖNCEDEN SEÇİLMİYOR — Excel'de açtığında alt satırdaki her
-    // hücreye tıklayıp kendi seçimini kendin yaparsın.
-    if (document.getElementById('exportAsTableChk').checked){
-      // Tablo yalnız A'dan başlayıp ARALIKSIZ devam eden sütunları kapsar. Şablonda bilerek bırakılmış boş
-      // sütundan (ör. YEMEK ÜCRETİ ile saat sayaçları arası) sonrakiler tablo dışında, yazıldıkları yerde kalır —
-      // aksi halde tablo onları sola kaydırıp boşluğu yok ediyor ve eski yerlerinde artık bırakıyordu (30.11.2026).
-      const tabloKolonlari = [];
-      for (const c of [...result.columns].sort((x, y) => x.col - y.col)){
-        if (c.col !== tabloKolonlari.length) break;
-        tabloKolonlari.push(c);
+      // Çoklu ayda formüllerdeki dönemli kaynak sayfası adı o ayın kopyasına çevrilir ('VARDIYA'! → 'VARDIYA ŞUBAT-2026'!)
+      if (coklu && ayliKaynaklar.length){
+        const cevir = ayliKaynaklar.map(ad => [`'${sanitizeSheetName(ad)}'!`, `'${sanitizeSheetName(`${ad} ${tab}`)}'!`]);
+        ws.eachRow(row => row.eachCell(c => {
+          const v = c.value;
+          if (v && typeof v === 'object' && typeof v.formula === 'string'){ let f = v.formula; cevir.forEach(([a, b]) => { f = f.split(a).join(b); }); if (f !== v.formula) c.value = Object.assign({}, v, { formula: f }); }
+        }));
       }
-      const tableCols = tabloKolonlari.map(c => ({ name: String(c.label) }));
-      const tableName = sanitizeSheetName(currentProject || 'Cikti').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60) || 'Tablo';
-      // ÖNEMLİ: addTable'ın rows parametresi, verdiğin ne olursa olsun hücrenin üzerine
-      // YAZIYOR — az önce yazdığımız CANLI FORMÜLLERİ (Formüllü Aktarım Türü) düz sayıya
-      // çevirip EZEBİLİYOR (test ederek doğruladım). Bunu önlemek için kendi hesapladığımız
-      // değeri değil, hücreye AZ ÖNCE GERÇEKTEN NE YAZILDIYSA (formül objesi dahil) onu
-      // GERİ OKUYUP aynen veriyoruz — birebir fidelite, hiçbir formül kaybolmasın diye.
-      const rowsForTable = result.results.map((r, ri) => {
-        const excelRowNum = ri + 2;
-        return tabloKolonlari.map(c => ws.getRow(excelRowNum).getCell(c.col + 1).value);
+
+      // Vardiya Düzenleme renkleri: hücreye sabit dolgu + en yüksek öncelikli koşullu biçim
+      // (şablondaki gün kuralları aynı hücreyi boyasa bile seçtiğin renk görünsün).
+      let vdOncelik = 1;
+      if (result.vdRenk && result.vdRenk.size){
+        result.results.forEach((r, ri) => {
+          result.dayCols.forEach(dc => {
+            const vr = result.vdRenk.get(`${r.rowIndex}|${dc.col}`);
+            if (!vr) return;
+            const ref = `${colNumToA1(dc.col)}${ri + 2}`;
+            const bg = vr.renk ? hexToArgb(vr.renk) : '', fg = vr.yazi ? hexToArgb(vr.yazi) : '';
+            const cell = ws.getCell(ref);
+            const stil = {};
+            if (bg){ cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } }; stil.fill = { type: 'pattern', pattern: 'solid', bgColor: { argb: bg } }; }
+            if (fg){ cell.font = Object.assign({}, cell.font || {}, { color: { argb: fg } }); stil.font = { color: { argb: fg } }; }
+            ws.addConditionalFormatting({ ref, rules: [{ type: 'expression', formulae: ['TRUE'], priority: vdOncelik++, style: stil }] });
+          });
+        });
+      }
+      applyKosulluBicimlendirme(ws, result, result.results.length, vdOncelik);
+
+      // Elle boyanmış (kuralsız) hücreleri, içe aktarılan şablondan AYNI pozisyona geri uygula
+      // — koşullu biçimlendirmenin yakalayamadığı statik renkler için.
+      const maxOutputCol = result.columns.reduce((m, c) => Math.max(m, c.col + 1), 0);
+      const hucreBicimCikti = result.hucreBicim !== undefined ? result.hucreBicim : hucreBazliBicim;
+      const genislikCikti = result.genislik !== undefined ? result.genislik : sutunGenislikleri;
+      if (hucreBicimCikti){
+        applyFullCellFormat(ws, hucreBicimCikti, result.results.length + 1, maxOutputCol);
+      }
+      if (genislikCikti){
+        applyColumnWidths(ws, genislikCikti, maxOutputCol);
+      }
+
+      // "Excel Tablosu olarak oluştur" işaretliyse — TÜM biçimlendirme (başlık/veri rengi,
+      // koşullu biçimlendirme, hücre-bazlı biçim) bittikten SONRA, en son adım olarak tabloya
+      // çeviriyoruz (test edildi: bu sıra renklere/kurallara dokunmuyor). Hiçbir sütun için
+      // Toplam/Ortalama/Maks/Min ÖNCEDEN SEÇİLMİYOR — Excel'de açtığında alt satırdaki her
+      // hücreye tıklayıp kendi seçimini kendin yaparsın.
+      if (document.getElementById('exportAsTableChk').checked){
+        // Tablo yalnız A'dan başlayıp ARALIKSIZ devam eden sütunları kapsar. Şablonda bilerek bırakılmış boş
+        // sütundan (ör. YEMEK ÜCRETİ ile saat sayaçları arası) sonrakiler tablo dışında, yazıldıkları yerde kalır —
+        // aksi halde tablo onları sola kaydırıp boşluğu yok ediyor ve eski yerlerinde artık bırakıyordu (30.11.2026).
+        const tabloKolonlari = [];
+        for (const c of [...result.columns].sort((x, y) => x.col - y.col)){
+          if (c.col !== tabloKolonlari.length) break;
+          tabloKolonlari.push(c);
+        }
+        const tableCols = tabloKolonlari.map(c => ({ name: String(c.label) }));
+        const tableName = (sanitizeSheetName(currentProject || 'Cikti').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 56) || 'Tablo') + (coklu ? '_' + (si + 1) : '');
+        // ÖNEMLİ: addTable'ın rows parametresi, verdiğin ne olursa olsun hücrenin üzerine
+        // YAZIYOR — az önce yazdığımız CANLI FORMÜLLERİ (Formüllü Aktarım Türü) düz sayıya
+        // çevirip EZEBİLİYOR (test ederek doğruladım). Bunu önlemek için kendi hesapladığımız
+        // değeri değil, hücreye AZ ÖNCE GERÇEKTEN NE YAZILDIYSA (formül objesi dahil) onu
+        // GERİ OKUYUP aynen veriyoruz — birebir fidelite, hiçbir formül kaybolmasın diye.
+        const rowsForTable = result.results.map((r, ri) => {
+          const excelRowNum = ri + 2;
+          return tabloKolonlari.map(c => ws.getRow(excelRowNum).getCell(c.col + 1).value);
+        });
+        ws.addTable({
+          name: tableName, ref: 'A1', headerRow: true, totalsRow: true,
+          style: { theme: null, showRowStripes: false },
+          columns: tableCols,
+          rows: rowsForTable,
+        });
+      }
+
+    }   // ay döngüsü sonu
+
+    // Kişi listesi kaynaktan kurulan projede (puantaj) hiçbir formülün bakmadığı kaynak kopyaları dosyaya girmez (13.12.2026)
+    if (lastKisiKaynakli){
+      const metin = [];
+      ciktiSayfalari.forEach(w => {
+        w.eachRow(row => row.eachCell(c => { const v = c.value; if (v && typeof v === 'object' && typeof v.formula === 'string') metin.push(v.formula); }));
+        (w.conditionalFormattings || []).forEach(cf => (cf.rules || []).forEach(r => (r.formulae || []).forEach(f => metin.push(String(f)))));
       });
-      ws.addTable({
-        name: tableName, ref: 'A1', headerRow: true, totalsRow: true,
-        style: { theme: null, showRowStripes: false },
-        columns: tableCols,
-        rows: rowsForTable,
-      });
+      const hepsi = metin.join('\n');
+      kaynakSayfalari.forEach(k => { if (!hepsi.includes(`'${k.name}'!`) && !hepsi.includes(`${k.name}!`)) wb.removeWorksheet(k.id); });
     }
 
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${(currentProject || 'export').replace(/[^\w\-ığüşöçİĞÜŞÖÇ ]/g, '')}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const donemAdi = sonuclar[0].tab ? (coklu ? `${sonuclar[0].tab}_${sonuclar[sonuclar.length - 1].tab}` : sonuclar[0].tab) : new Date().toISOString().slice(0, 10);
+    a.download = `${(currentProject || 'export').replace(/[^\w\-ığüşöçİĞÜŞÖÇ ]/g, '')}-${donemAdi.replace(/[^\w\-ığüşöçİĞÜŞÖÇ ]/g, '')}.xlsx`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(a.href);
-    statusEl.textContent = `✓ İndirildi (${wb.worksheets.length} sayfa, gerçek formüllerle).`;
+    statusEl.textContent = `✓ İndirildi (${coklu ? sonuclar.length + ' ay, ' : ''}${wb.worksheets.length} sayfa, gerçek formüllerle).`;
     statusEl.className = 'status ok';
   } catch (err){
     statusEl.textContent = '✗ ' + err.message;

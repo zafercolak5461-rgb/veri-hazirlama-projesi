@@ -788,7 +788,8 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
                 <button class="btn" id="gvAylikTumBtn" style="display:none;" title="Her takım liderinin çalışanları kendi aylık dosyasına, klasörde (dosya yoksa oluşturulur; Süper Yetkili)">📁 Tüm Takımlara Ekle</button>
               </div>
             </div>
-            <div class="hint" style="margin:6px 0 0;">Aylık dosyalar klasörü: <b id="gvKlasorAd">seçilmedi</b> · <a href="#" id="gvKlasorDegistir">klasörü değiştir</a> &nbsp;│&nbsp; Takım dosyası: <b id="gvTakimDosyaAd">—</b> &nbsp;│&nbsp; Lokasyon dosyası: <b id="gvLokDosyaAd">—</b></div>
+            <div class="hint" style="margin:6px 0 0;">Takım klasörü: <b id="gvKlasorAdTakim">seçilmedi</b> · <a href="#" data-gvklasor="takim">klasörü değiştir</a> · Takım dosyası: <b id="gvTakimDosyaAd">—</b></div>
+            <div class="hint" style="margin:2px 0 0;">Lokasyon klasörü: <b id="gvKlasorAdLokasyon">seçilmedi</b> · <a href="#" data-gvklasor="lokasyon">klasörü değiştir</a> · Lokasyon dosyası: <b id="gvLokDosyaAd">—</b></div>
             <div class="hint" style="margin:2px 0 0;">Dosyaya yazılacak: <b id="gvYazilacak">—</b> (dosya Excel'de açıkken kaydedilemez)</div>
             <div id="gvKayitDurum" class="status"></div>
             <div id="gvUyari" class="status warn"></div>
@@ -9256,24 +9257,28 @@ function gvAylikIsleIc(wb, tarih, sut, kisiler, gorunum){
 }
 function gvHucreDuz(v){ return v && typeof v === 'object' && !(v instanceof Date) ? (v.result != null ? v.result : (v.text != null ? v.text : '')) : v; }
 // 14.12.2026: 03.12 öncesindeki klasör düzeni geri geldi (takım / lokasyon / lider dosyaları ayrı kalarak).
-// Aylık dosyalar tek bir klasörde durur; klasör yalnız bu bilgisayarın tarayıcısında hatırlanır (IndexedDB "gv-dosya": 'gv-klasor').
+// Takım dosyaları (Takım Dosyama Ekle, Tüm Takımlara Ekle) ve lokasyon dosyaları ayrı klasörlerde durur (14.12.2026);
+// klasörler yalnız bu bilgisayarın tarayıcısında hatırlanır (IndexedDB "gv-dosya": 'gv-klasor-takim', 'gv-klasor-lokasyon').
 // Dosya adı AYARLAR "Aylık Dosya Adı"ndan: {AY} {YIL} {TAKIM} (takım lideri; lokasyon dosyasında "Tümü"). O ayın dosyası yoksa klasörde oluşturulur.
 // Yazılan içerik sabit: Ana Tablo + Sadece çalışanlar; hazırlanan aralığın bütün günleri, her gün kendi ayının dosyasına.
 function gvIdb(){ return new Promise((ok, red) => { const r = indexedDB.open('gv-dosya', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => ok(r.result); r.onerror = () => red(r.error); }); }
 async function gvHedefOku(anahtar){ try { const db = await gvIdb(); return await new Promise(ok => { const q = db.transaction('h').objectStore('h').get(anahtar); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }); } catch(e){ return null; } }
 async function gvHedefYaz(anahtar, h){ try { const db = await gvIdb(); await new Promise(ok => { const t = db.transaction('h', 'readwrite'), st = t.objectStore('h'); h ? st.put(h, anahtar) : st.delete(anahtar); t.oncomplete = ok; t.onerror = ok; }); } catch(e){} }
-const GV_KLASOR_ANAHTAR = 'gv-klasor';
-async function gvKlasorSec(){
+const GV_KLASOR_ANAHTAR = tur => 'gv-klasor-' + tur;   // tur: 'takim' | 'lokasyon'
+const GV_KLASOR_AD = { takim:'Takım', lokasyon:'Lokasyon' };
+// Kayıtlı klasör; takım klasörü seçilmemişse ilk sürümün tek klasörü ('gv-klasor') takım klasörü sayılır
+async function gvKlasorOku(tur){ return (await gvHedefOku(GV_KLASOR_ANAHTAR(tur))) || (tur === 'takim' ? await gvHedefOku('gv-klasor') : null); }
+async function gvKlasorSec(tur){
   if (!window.showDirectoryPicker) throw new Error('Bu tarayıcı klasöre doğrudan yazmayı desteklemiyor; Chrome ya da Edge kullan.');
-  const h = await window.showDirectoryPicker({ id:'gv-aylik', mode:'readwrite' });
-  await gvHedefYaz(GV_KLASOR_ANAHTAR, h); return h;
+  const h = await window.showDirectoryPicker({ id:'gv-' + tur, mode:'readwrite' });
+  await gvHedefYaz(GV_KLASOR_ANAHTAR(tur), h); return h;
 }
 // Klasör (izinli) — seçilmemişse sorup seçtirir
-async function gvKlasorAl(){
-  let h = await gvHedefOku(GV_KLASOR_ANAHTAR);
+async function gvKlasorAl(tur){
+  let h = await gvKlasorOku(tur);
   if (!h){
-    if (!confirm('Aylık dosyaların duracağı klasör bu bilgisayarda henüz seçilmedi. Şimdi seçilsin mi?\n(Her ayın dosyası bu klasörde kendiliğinden oluşturulur.)')) return null;
-    h = await gvKlasorSec();
+    if (!confirm(`${GV_KLASOR_AD[tur]} dosyalarının duracağı klasör bu bilgisayarda henüz seçilmedi. Şimdi seçilsin mi?\n(Her ayın dosyası bu klasörde kendiliğinden oluşturulur.)`)) return null;
+    h = await gvKlasorSec(tur);
   }
   if (!(await gvIzin(h))) throw new Error('Klasöre yazma izni verilmedi.');
   return h;
@@ -9317,8 +9322,9 @@ const gvGunMetin = g => g.length === 1 ? g[0].tarih : `${g.length} gün (${g[0].
 async function gvAylikEtiket(){
   const el = document.getElementById('gvYazilacak'); if (!el) return;
   document.getElementById('gvAylikTumBtn').style.display = userPerms.superYetkili ? '' : 'none';
-  const k = await gvHedefOku(GV_KLASOR_ANAHTAR);
-  document.getElementById('gvKlasorAd').textContent = k ? k.name : 'seçilmedi';
+  const [kt, kl] = await Promise.all([gvKlasorOku('takim'), gvKlasorOku('lokasyon')]);
+  document.getElementById('gvKlasorAdTakim').textContent = kt ? kt.name : 'seçilmedi';
+  document.getElementById('gvKlasorAdLokasyon').textContent = kl ? kl.name : 'seçilmedi';
   const gunler = gvDosyaGunleri();
   const adlar = tk => [...new Set(gunler.map(g => gvDosyaAdi(g.tarih, tk)))].join(', ');
   const hd = gunler.length ? gvHedefTakim() : {};
@@ -9357,11 +9363,11 @@ async function gvDosyayaYaz(dir, ad, etiket, tk, gunler){
   finally { gvSonuc = eski; }
 }
 // Hedeflerin (takım / lokasyon / liderler) aralıktaki günlerini aylık dosyalarına yazar. Görünüm yazma süresince "Sadece çalışanlar" olur.
-async function gvKlasoreYaz(hedefler){
+async function gvKlasoreYaz(tur, hedefler){
   const gunler = gvDosyaGunleri(); if (!gunler.length) return;
   const mod = document.getElementById('gvMod'), eskiMod = mod.value;
   try {
-    const dir = await gvKlasorAl(); if (!dir) return;
+    const dir = await gvKlasorAl(tur); if (!dir) return;
     mod.value = 'calisan';
     const sonuc = [];
     for (const { tk, etiket } of hedefler){
@@ -9380,24 +9386,26 @@ async function gvKlasoreYaz(hedefler){
 }
 async function gvDosyayaEkle(tur){
   if (!gvSonuc) return;
-  if (tur === 'lokasyon') return gvKlasoreYaz([{ tk:'', etiket:'Lokasyon' }]);
+  if (tur === 'lokasyon') return gvKlasoreYaz('lokasyon', [{ tk:'', etiket:'Lokasyon' }]);
   const hd = gvHedefTakim();
   if (hd.hata){ ykDurum('gvKayitDurum', '✗ ' + hd.hata, 'err'); return; }
-  return gvKlasoreYaz([{ tk: hd.takim, etiket: hd.takim }]);
+  return gvKlasoreYaz('takim', [{ tk: hd.takim, etiket: hd.takim }]);
 }
 // Tüm Takımlara Ekle (Süper Yetkili): her takım liderinin dosyası klasörde (yoksa oluşturulur)
 async function gvTumTakimlaraEkle(){
   if (!userPerms.superYetkili || !gvSonuc) return;
   const takimlar = gvTumTakimlar(gvDosyaGunleri());
   if (!takimlar.length){ ykDurum('gvKayitDurum', '✗ Seçili günlerde takım lideri yok.', 'err'); return; }
-  return gvKlasoreYaz(takimlar.map(tk => ({ tk, etiket: tk })));
+  return gvKlasoreYaz('takim', takimlar.map(tk => ({ tk, etiket: tk })));
 }
 document.getElementById('gvTakimDosyaBtn').addEventListener('click', () => gvDosyayaEkle('takim'));
 document.getElementById('gvLokDosyaBtn').addEventListener('click', () => gvDosyayaEkle('lokasyon'));
 document.getElementById('gvAylikTumBtn').addEventListener('click', gvTumTakimlaraEkle);
-document.getElementById('gvKlasorDegistir').addEventListener('click', async e => {
+document.getElementById('gvSonuc').addEventListener('click', async e => {
+  const a = e.target.closest('[data-gvklasor]'); if (!a) return;
   e.preventDefault();
-  try { const h = await gvKlasorSec(); ykDurum('gvKayitDurum', `✓ Klasör seçildi: ${h.name}`, 'ok'); }
+  const tur = a.dataset.gvklasor;
+  try { const h = await gvKlasorSec(tur); ykDurum('gvKayitDurum', `✓ ${GV_KLASOR_AD[tur]} klasörü seçildi: ${h.name}`, 'ok'); }
   catch(err){ if (err.name !== 'AbortError') ykDurum('gvKayitDurum', '✗ ' + err.message, 'err'); }
   gvAylikEtiket();
 });

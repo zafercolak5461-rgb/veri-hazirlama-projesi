@@ -852,7 +852,8 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <label title="Son çıkış, eşikten bu kadar az kaymışsa da aynı yöne kaymış sayılır (vardiya yanlış olabilir)">Pay (dk): <input type="number" id="gvStilVkPay" min="0" step="5" style="width:60px;"></label>
             <label title="Erken Çıkanlar: son çıkışı vardiya bitişinden bu kadar dakikadan fazla önce olanlar listelenir (0 = bir saniye bile)">Erken çıkış toleransı (dk): <input type="number" id="gvStilEcTol" min="0" step="1" style="width:60px;"></label>
             <label title="Maile Kopyala'da bu başlıklar tabloya alınmaz (virgülle ayır). Ekran ve Excel dosyaları etkilenmez.">Mailde gösterilmeyen sütunlar: <input type="text" id="gvStilMailGizle" style="width:200px;" placeholder="ör. Açıklama"></label>
-            <label title="{AY} = Kasım, {YIL} = 2026, {TAKIM} = takım lideri (ya da Tümü)">Aylık dosya adı: <input type="text" id="gvStilAylikAd" style="width:300px;"></label>
+            <label title="{AY} = Kasım, {AYB} = KASIM, {YIL} = 2026, {TAKIM} = takım lideri. Tüm Takımlara Ekle'de adda {TAKIM} yoksa sona ' - takım lideri' eklenir.">Takım dosyası adı: <input type="text" id="gvStilAylikAd" style="width:300px;"></label>
+            <label title="{AY} = Kasım, {AYB} = KASIM, {YIL} = 2026">Lokasyon dosyası adı: <input type="text" id="gvStilLokAd" style="width:300px;"></label>
             <label><input type="checkbox" id="gvStilSdOrta"> gün içi</label><label><input type="checkbox" id="gvStilSdBas"> vardiya başı</label><label><input type="checkbox" id="gvStilSdSon"> vardiya sonu</label>
             <span id="gvStilOrnek" style="padding:4px 14px; border:1px solid #000; font-family:Calibri,Arial,sans-serif; font-weight:bold; font-size:13px;">Login Time</span>
             <button class="btn" id="gvStilVarsayilan">Varsayılan</button>
@@ -7631,9 +7632,9 @@ function gvHerGun(gunler, fn){ const eski = gvSonuc, out = []; try { gunler.forE
 let gvAktifGrup = '';
 // Excel/mail görünümü: AYARLAR sekmesinden (Ayar | Değer). Boşsa 11.11 dosyasındaki renkler.
 const GV_STIL_ANAHTAR = { baslikRenk:'Günlük Veri Başlık Rengi', baslikYazi:'Günlük Veri Başlık Yazı Rengi', gecePencere:'Gece Vardiyası Erken Giriş (dk)',
-  aylikAd:'Aylık Dosya Adı', arsivId:'Günlük Veri Arşivi (Sheets ID)', sdEsik:'Sistem Dışı Süre Eşiği (dk)', sdOrta:'Sistem Dışı: Gün İçi', sdBas:'Sistem Dışı: Vardiya Başı', sdSon:'Sistem Dışı: Vardiya Sonu',
+  aylikAd:'Aylık Dosya Adı', lokAd:'Lokasyon Dosya Adı', arsivId:'Günlük Veri Arşivi (Sheets ID)', sdEsik:'Sistem Dışı Süre Eşiği (dk)', sdOrta:'Sistem Dışı: Gün İçi', sdBas:'Sistem Dışı: Vardiya Başı', sdSon:'Sistem Dışı: Vardiya Sonu',
   vkEsik:'Vardiya Kontrolü Eşiği (dk)', vkPay:'Vardiya Kontrolü Payı (dk)', ecTol:'Erken Çıkış Toleransı (dk)', mailGizle:'Mailde Gösterilmeyen Sütunlar' };
-const GV_STIL_VARSAYILAN = { baslikRenk:'#5B9BD5', baslikYazi:'#FFFFFF', gecePencere:60, aylikAd:'{AY}_{YIL}_{TAKIM}_Takım_Verileri.xlsx', arsivId:'1IIVfbBzmfKjRh1n1cC-z1sksPKZ237447xghPR3pSRE', sdEsik:30, sdOrta:true, sdBas:true, sdSon:true, vkEsik:45, vkPay:15, ecTol:0, mailGizle:'Açıklama' };
+const GV_STIL_VARSAYILAN = { baslikRenk:'#5B9BD5', baslikYazi:'#FFFFFF', gecePencere:60, aylikAd:'{AY}_{YIL}_{TAKIM}_Takım_Verileri.xlsx', lokAd:'{AYB} {YIL} OPERASYON VERİLERİ.xlsx', arsivId:'1IIVfbBzmfKjRh1n1cC-z1sksPKZ237447xghPR3pSRE', sdEsik:30, sdOrta:true, sdBas:true, sdSon:true, vkEsik:45, vkPay:15, ecTol:0, mailGizle:'Açıklama' };
 let gvStil = Object.assign({}, GV_STIL_VARSAYILAN);
 function gvRenk(v, yedek){ const m = String(v || '').trim().match(/^#?([0-9a-f]{6})$/i); return m ? '#' + m[1].toUpperCase() : yedek; }
 function gvStilKur(ayarRows){
@@ -7649,6 +7650,7 @@ function gvStilKur(ayarRows){
            sdBas: (v => v == null || v === '' ? true : ykAnahtar(v) !== 'HAYIR')(m.get(ykAnahtar(GV_STIL_ANAHTAR.sdBas))),
            sdSon: (v => v == null || v === '' ? true : ykAnahtar(v) !== 'HAYIR')(m.get(ykAnahtar(GV_STIL_ANAHTAR.sdSon))),
            aylikAd: String(m.get(ykAnahtar(GV_STIL_ANAHTAR.aylikAd)) || '').trim() || GV_STIL_VARSAYILAN.aylikAd,
+           lokAd: String(m.get(ykAnahtar(GV_STIL_ANAHTAR.lokAd)) || '').trim() || GV_STIL_VARSAYILAN.lokAd,
            arsivId: String(m.get(ykAnahtar(GV_STIL_ANAHTAR.arsivId)) || '').trim() || GV_STIL_VARSAYILAN.arsivId,
            // satır hiç yoksa varsayılan (Açıklama); satır var ama boşsa hiçbir sütun gizlenmez
            mailGizle: m.has(ykAnahtar(GV_STIL_ANAHTAR.mailGizle)) ? String(m.get(ykAnahtar(GV_STIL_ANAHTAR.mailGizle)) || '').trim() : GV_STIL_VARSAYILAN.mailGizle };
@@ -9287,12 +9289,15 @@ async function gvIzin(h){
   if ((await h.queryPermission({ mode:'readwrite' })) === 'granted') return true;
   return (await h.requestPermission({ mode:'readwrite' })) === 'granted';
 }
-function gvDosyaAdi(tarih, tk){
+// lokasyon: Lokasyon Dosya Adı kalıbı; coklu (Tüm Takımlara Ekle): adda {TAKIM} yoksa sona " - lider" eklenir (dosyalar karışmasın)
+function gvDosyaAdi(tarih, tk, lokasyon, coklu){
   const m = String(tarih).match(/^\d{2}\.(\d{2})\.(\d{4})$/), ay = m ? YK_AYLAR[+m[1] - 1] : '';
   const ayAd = ay ? ay.charAt(0) + ay.slice(1).toLocaleLowerCase('tr-TR') : '';
   const temiz = v => String(v).replace(/[\\/:*?"<>|]/g, '').trim();
-  let ad = String(gvStil.aylikAd || GV_STIL_VARSAYILAN.aylikAd).replace(/\{AY\}/gi, ayAd).replace(/\{YIL\}/gi, m ? m[2] : '').replace(/\{TAKIM\}/gi, temiz(tk || 'Tümü'));
-  if (!/\.xlsx$/i.test(ad)) ad += '.xlsx';
+  let kalip = lokasyon ? String(gvStil.lokAd || GV_STIL_VARSAYILAN.lokAd) : String(gvStil.aylikAd || GV_STIL_VARSAYILAN.aylikAd);
+  kalip = kalip.replace(/\.xlsx$/i, '');
+  if (coklu && !/\{TAKIM\}/i.test(kalip)) kalip += ' - {TAKIM}';
+  let ad = kalip.replace(/\{AYB\}/gi, ay).replace(/\{AY\}/gi, ayAd).replace(/\{YIL\}/gi, m ? m[2] : '').replace(/\{TAKIM\}/gi, temiz(tk || 'Tümü')) + '.xlsx';
   return temiz(ad);
 }
 // Takım dosyasının takımı: Süper Yetkili filtredeki takım lideri; diğerleri yalnız kendi takımı (Yetkilendirme İsim = Takım Lideri)
@@ -9326,10 +9331,10 @@ async function gvAylikEtiket(){
   document.getElementById('gvKlasorAdTakim').textContent = kt ? kt.name : 'seçilmedi';
   document.getElementById('gvKlasorAdLokasyon').textContent = kl ? kl.name : 'seçilmedi';
   const gunler = gvDosyaGunleri();
-  const adlar = tk => [...new Set(gunler.map(g => gvDosyaAdi(g.tarih, tk)))].join(', ');
+  const adlar = (tk, lok) => [...new Set(gunler.map(g => gvDosyaAdi(g.tarih, tk, lok)))].join(', ');
   const hd = gunler.length ? gvHedefTakim() : {};
   document.getElementById('gvTakimDosyaAd').textContent = hd.takim ? adlar(hd.takim) : '—';
-  document.getElementById('gvLokDosyaAd').textContent = gunler.length ? adlar('') : '—';
+  document.getElementById('gvLokDosyaAd').textContent = gunler.length ? adlar('', true) : '—';
   el.textContent = gunler.length ? `Ana Tablo · Sadece çalışanlar · ${gvGunMetin(gunler)}` : '—';
 }
 // Aynı aya ait günleri klasördeki tek dosyaya yazar (dosya bir kez açılıp kaydedilir; yoksa oluşturulur); sonuç satırı döner
@@ -9373,7 +9378,7 @@ async function gvKlasoreYaz(tur, hedefler){
     for (const { tk, etiket } of hedefler){
       ykDurum('gvKayitDurum', `${etiket} yazılıyor…`);
       const aylar = new Map();   // dosya adı → o aya ait günler
-      gunler.forEach(g => { const ad = gvDosyaAdi(g.tarih, tk); if (!aylar.has(ad)) aylar.set(ad, []); aylar.get(ad).push(g); });
+      gunler.forEach(g => { const ad = gvDosyaAdi(g.tarih, tk, tur === 'lokasyon', hedefler.length > 1); if (!aylar.has(ad)) aylar.set(ad, []); aylar.get(ad).push(g); });
       for (const [ad, gl] of aylar) sonuc.push(await gvDosyayaYaz(dir, ad, etiket, tk, gl));
     }
     const tip = sonuc.some(x => x.startsWith('✗')) ? 'err' : (sonuc.some(x => x.startsWith('–')) ? 'warn' : 'ok');
@@ -9553,6 +9558,7 @@ function gvStilFormu(st){
   document.getElementById('gvStilSd').value = st.sdEsik;
   document.getElementById('gvStilVkEsik').value = st.vkEsik; document.getElementById('gvStilVkPay').value = st.vkPay; document.getElementById('gvStilEcTol').value = st.ecTol;
   document.getElementById('gvStilAylikAd').value = st.aylikAd;
+  document.getElementById('gvStilLokAd').value = st.lokAd;
   document.getElementById('gvStilMailGizle').value = st.mailGizle;
   document.getElementById('gvStilSdOrta').checked = st.sdOrta; document.getElementById('gvStilSdBas').checked = st.sdBas; document.getElementById('gvStilSdSon').checked = st.sdSon;
   gvStilOrnek();
@@ -9561,7 +9567,7 @@ function gvStilOrnek(){
   const o = document.getElementById('gvStilOrnek');
   o.style.background = document.getElementById('gvStilRenk').value; o.style.color = document.getElementById('gvStilYazi').value;
 }
-['gvStilRenk','gvStilYazi','gvStilGece','gvStilAylikAd','gvStilMailGizle','gvStilSd','gvStilVkEsik','gvStilVkPay','gvStilEcTol','gvStilSdOrta','gvStilSdBas','gvStilSdSon'].forEach(id => document.getElementById(id).addEventListener('input', () => { gvStilOrnek(); ykDurum('gvStilDurum', 'Kaydedilmedi', 'warn'); }));
+['gvStilRenk','gvStilYazi','gvStilGece','gvStilAylikAd','gvStilLokAd','gvStilMailGizle','gvStilSd','gvStilVkEsik','gvStilVkPay','gvStilEcTol','gvStilSdOrta','gvStilSdBas','gvStilSdSon'].forEach(id => document.getElementById(id).addEventListener('input', () => { gvStilOrnek(); ykDurum('gvStilDurum', 'Kaydedilmedi', 'warn'); }));
 document.getElementById('gvStilVarsayilan').addEventListener('click', () => { gvStilFormu(GV_STIL_VARSAYILAN); ykDurum('gvStilDurum', 'Kaydedilmedi', 'warn'); });
 document.getElementById('gvStilKaydet').addEventListener('click', async () => {
   const yeni = new Map([[GV_STIL_ANAHTAR.baslikRenk, gvRenk(document.getElementById('gvStilRenk').value, GV_STIL_VARSAYILAN.baslikRenk)],
@@ -9575,6 +9581,7 @@ document.getElementById('gvStilKaydet').addEventListener('click', async () => {
                         [GV_STIL_ANAHTAR.sdBas, document.getElementById('gvStilSdBas').checked ? 'EVET' : 'HAYIR'],
                         [GV_STIL_ANAHTAR.sdSon, document.getElementById('gvStilSdSon').checked ? 'EVET' : 'HAYIR'],
                         [GV_STIL_ANAHTAR.aylikAd, document.getElementById('gvStilAylikAd').value.trim() || GV_STIL_VARSAYILAN.aylikAd],
+                        [GV_STIL_ANAHTAR.lokAd, document.getElementById('gvStilLokAd').value.trim() || GV_STIL_VARSAYILAN.lokAd],
                         [GV_STIL_ANAHTAR.mailGizle, document.getElementById('gvStilMailGizle').value.trim()]]);
   ykDurum('gvStilDurum', 'Kaydediliyor…');
   try {

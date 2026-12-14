@@ -783,9 +783,9 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
                 <button class="btn" id="gvKopyalaBtn" title="Ekranda görünen tabloyu (sekme + takım lideri) kopyalar">📋 Maile Kopyala</button>
                 <button class="btn" id="gvExcelBtn" title="Ekranda görünen tabloyu Excel'e aktarır; birden çok gün seçiliyse her gün bir sayfa + VERİ">⬇ Excel'e Aktar</button>
                 <button class="btn ok" id="gvExcelTumBtn" title="Herkes, Ana sütunlarıyla (11.11 düzeni)">⬇ Ana Excel (Tümü)</button>
-                <button class="btn" id="gvTakimDosyaBtn" title="Hazırlanan aralığın bütün günleri; takımın çalışanları, Ana Tablo sütunlarıyla: klasördeki o ayın takım dosyasına her gün bir sayfa eklenir, VERİ sayfasının sonuna yazılır. Dosya yoksa oluşturulur.">📁 Takım Dosyama Ekle</button>
+                <button class="btn" id="gvTakimDosyaBtn" title="Hazırlanan aralığın bütün günleri; takımın bütün personeli (gelmeyenler dahil), Ana Tablo sütunlarıyla: klasördeki o ayın takım dosyasına her gün bir sayfa eklenir, VERİ sayfasının sonuna yazılır. Dosya yoksa oluşturulur.">📁 Takım Dosyama Ekle</button>
                 <button class="btn" id="gvLokDosyaBtn" title="Hazırlanan aralığın bütün günleri; lokasyonun bütün çalışanları, Ana Tablo sütunlarıyla: klasördeki o ayın lokasyon dosyasına her gün bir sayfa eklenir, VERİ sayfasının sonuna yazılır. Dosya yoksa oluşturulur.">📁 Lokasyon Dosyasına Ekle</button>
-                <button class="btn" id="gvAylikTumBtn" style="display:none;" title="Her takım liderinin çalışanları kendi aylık dosyasına, klasörde (dosya yoksa oluşturulur; Süper Yetkili)">📁 Tüm Takımlara Ekle</button>
+                <button class="btn" id="gvAylikTumBtn" style="display:none;" title="Her takım liderinin bütün personeli (gelmeyenler dahil) kendi aylık dosyasına, klasörde (dosya yoksa oluşturulur; Süper Yetkili)">📁 Tüm Takımlara Ekle</button>
               </div>
             </div>
             <div class="hint" style="margin:6px 0 0;">Takım klasörü: <b id="gvKlasorAdTakim">seçilmedi</b> · <a href="#" data-gvklasor="takim">klasörü değiştir</a> · Takım dosyası: <b id="gvTakimDosyaAd">—</b></div>
@@ -9335,7 +9335,7 @@ async function gvAylikEtiket(){
   const hd = gunler.length ? gvHedefTakim() : {};
   document.getElementById('gvTakimDosyaAd').textContent = hd.takim ? adlar(hd.takim) : '—';
   document.getElementById('gvLokDosyaAd').textContent = gunler.length ? adlar('', true) : '—';
-  el.textContent = gunler.length ? `Ana Tablo · Sadece çalışanlar · ${gvGunMetin(gunler)}` : '—';
+  el.textContent = gunler.length ? `Ana Tablo · Takım: gelmeyenler dahil · Lokasyon: sadece çalışanlar · ${gvGunMetin(gunler)}` : '—';
 }
 // Aynı aya ait günleri klasördeki tek dosyaya yazar (dosya bir kez açılıp kaydedilir; yoksa oluşturulur); sonuç satırı döner
 async function gvDosyayaYaz(dir, ad, etiket, tk, gunler){
@@ -9367,13 +9367,13 @@ async function gvDosyayaYaz(dir, ad, etiket, tk, gunler){
   } catch(e){ return `✗ ${etiket}: ${e.message}`; }
   finally { gvSonuc = eski; }
 }
-// Hedeflerin (takım / lokasyon / liderler) aralıktaki günlerini aylık dosyalarına yazar. Görünüm yazma süresince "Sadece çalışanlar" olur.
+// Hedeflerin (takım / lokasyon / liderler) aralıktaki günlerini aylık dosyalarına yazar. Görünüm yazma süresince takımda "Gelmeyenler dahil", lokasyonda "Sadece çalışanlar" olur.
 async function gvKlasoreYaz(tur, hedefler){
   const gunler = gvDosyaGunleri(); if (!gunler.length) return;
   const mod = document.getElementById('gvMod'), eskiMod = mod.value;
   try {
     const dir = await gvKlasorAl(tur); if (!dir) return;
-    mod.value = 'calisan';
+    mod.value = tur === 'lokasyon' ? 'calisan' : 'tumu';   // takım dosyası: gelmeyenler dahil; lokasyon: sadece çalışanlar
     const sonuc = [];
     for (const { tk, etiket } of hedefler){
       ykDurum('gvKayitDurum', `${etiket} yazılıyor…`);

@@ -539,11 +539,12 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <span id="ykSlKapaliNot" style="font-size:12px;font-weight:400;color:var(--dim);">(kapalı — açmak için tıkla)</span>
           </h2>
           <div id="ykSlGovde" style="display:none;">
-          <div class="hint" style="margin-bottom:8px;">Yukarıdaki Başlangıç → Bitiş aralığındaki günler hesaplanır. Takım lideri, personel ve sebep seçerek kişileri takvim üzerinde günleriyle gösterir; bir seçicide hiçbir şey işaretli değilse hepsi alınır. Kısa kod ve renkler Yoklama Ayarları › Kodlar'dan gelir.</div>
+          <div class="hint" style="margin-bottom:8px;">Yukarıdaki Başlangıç → Bitiş aralığındaki günler hesaplanır. Takım lideri, personel, sebep ve vardiya seçerek kişileri takvim üzerinde günleriyle gösterir; bir seçicide hiçbir şey işaretli değilse hepsi alınır. Kısa kod ve renkler Yoklama Ayarları › Kodlar'dan gelir.</div>
           <div class="row" style="gap:8px 14px;">
             <span style="margin:0;font-size:13px;">Takım lideri <span class="gv-gun-dd" data-ykms="takim"><button type="button" class="gv-gun-btn"></button><span class="yk-ms-x" title="Seçimi kaldır">✕</span><div class="gv-gun-liste" hidden></div></span></span>
             <span style="margin:0;font-size:13px;">Personel <span class="gv-gun-dd" data-ykms="personel"><button type="button" class="gv-gun-btn" style="min-width:200px;"></button><span class="yk-ms-x" title="Seçimi kaldır">✕</span><div class="gv-gun-liste" hidden></div></span></span>
             <span style="margin:0;font-size:13px;">Sebep <span class="gv-gun-dd" data-ykms="sebep"><button type="button" class="gv-gun-btn"></button><span class="yk-ms-x" title="Seçimi kaldır">✕</span><div class="gv-gun-liste" hidden></div></span></span>
+            <span style="margin:0;font-size:13px;">Vardiya <span class="gv-gun-dd" data-ykms="vardiya"><button type="button" class="gv-gun-btn"></button><span class="yk-ms-x" title="Seçimi kaldır">✕</span><div class="gv-gun-liste" hidden></div></span></span>
             <button class="btn primary" id="ykSlHazirlaBtn">▶ Listeyi Hazırla</button>
             <button class="btn" id="ykSlExcelBtn" disabled>⬇ Excel'e Aktar</button>
           </div>
@@ -6662,9 +6663,10 @@ function ykMsCiz(ad){
   kap.classList.toggle('secili', o.secili.size > 0);
   const ara = (lst.querySelector('input[type=search]') || {}).value || '';
   const q = ykAnahtar(ara);
-  lst.innerHTML = (o.ogeler.length > 12 ? `<input type="search" placeholder="ara…" value="${ykEsc(ara)}" style="width:100%;margin-bottom:4px;">` : '') +
+  lst.innerHTML = (o.ogeler.length > 12 || ad === 'vardiya' ? `<input type="search" placeholder="ara…" value="${ykEsc(ara)}" style="width:100%;margin-bottom:4px;">` : '') +
     `<div class="gv-gun-oge${!o.secili.size ? ' aktif' : ''}" data-ykmsv="__tum"><input type="checkbox" tabindex="-1"${!o.secili.size ? ' checked' : ''}>${ykEsc(o.bosYazi)}</div><div class="gv-gun-ayrac"></div>` +
-    o.ogeler.filter(x => !q || ykAnahtar(x.ad).includes(q)).map(x => `<div class="gv-gun-oge${o.secili.has(x.v) ? ' aktif' : ''}" data-ykmsv="${ykEsc(x.v)}"><input type="checkbox" tabindex="-1"${o.secili.has(x.v) ? ' checked' : ''}>${ykEsc(x.ad)}</div>`).join('');
+    o.ogeler.filter(x => !q || ykAnahtar(x.ad).includes(q)).map(x => `<div class="gv-gun-oge${o.secili.has(x.v) ? ' aktif' : ''}" data-ykmsv="${ykEsc(x.v)}"><input type="checkbox" tabindex="-1"${o.secili.has(x.v) ? ' checked' : ''}>${ykEsc(x.ad)}</div>`).join('') +
+    (ad === 'vardiya' && !o.ogeler.length ? '<div class="soluk" style="padding:4px 8px;">Vardiyalar, Listeyi Hazırla’dan sonra gelir.</div>' : '');
   const s = lst.querySelector('input[type=search]'); if (s && ara){ s.focus(); s.setSelectionRange(ara.length, ara.length); }
 }
 document.querySelectorAll('[data-ykms]').forEach(kap => {
@@ -6691,6 +6693,7 @@ async function ykSlSeciciler(){
     const gor = new Set(); const sb = [];
     sebepler.forEach(v => { const k = ykAnahtar(v); if (!gor.has(k)){ gor.add(k); sb.push({ v: k, ad: v.toLocaleUpperCase('tr-TR') }); } });
     ykMsKur('sebep', sb.sort((a, b) => a.ad.localeCompare(b.ad, 'tr')), 'Tüm sebepler');
+    ykMsKur('vardiya', ((ykSl && ykSl.vardiyalar) || []).map(v => ({ v, ad: v })), 'Tüm vardiyalar');
     ykSlPersonelSecici();
   } catch(err){ console.warn('Rapor/İzin seçicileri:', err.message); }
 }
@@ -6709,8 +6712,10 @@ document.getElementById('ykSlHazirlaBtn').addEventListener('click', async () => 
     const [bas, son] = ykAralikTarihleri();
     const r = await ykAralikHesapla(bas, son, 'ykSlDurum');
     const kayitlar = [];
-    r.gunler.forEach(g => g.s.kisiler.forEach(k => { if (k.exTur === 'izin' && k.exAciklama) kayitlar.push({ t: g.t, sicil: k.sicil, ad: k.ad, takim: k.takim || '', sebep: k.exAciklama }); }));
-    ykSl = { bas, son, gunler: r.gunler.map(g => g.t), kayitlar };
+    r.gunler.forEach(g => g.s.kisiler.forEach(k => { if (k.exTur === 'izin' && k.exAciklama) kayitlar.push({ t: g.t, sicil: k.sicil, ad: k.ad, takim: k.takim || '', sebep: k.exAciklama, vardiya: k.vardiya || '' }); }));
+    // Vardiya seçicisi: seçilen günlerde geçen bütün vardiyalar (raporlu/izinli kişinin vardiyası ykHesapla'daki kuralla: Haftalık Plan, yoksa kodun Sayılacak Vardiya'sı)
+    const vardiyalar = [...new Set(r.gunler.flatMap(g => g.s.kisiler.map(k => k.vardiya)).filter(Boolean))].sort();
+    ykSl = { bas, son, gunler: r.gunler.map(g => g.t), kayitlar, vardiyalar };
     await ykSlSeciciler();
     document.getElementById('ykSlFiltre').style.display = 'block';
     ykSlCiz();
@@ -6723,11 +6728,11 @@ document.getElementById('ykSlHazirlaBtn').addEventListener('click', async () => 
 function ykSlSatirlar(){
   if (!ykSl) return [];
   const sec = ad => (ykMs[ad] && ykMs[ad].secili) || new Set();
-  const tk = sec('takim'), pr = sec('personel'), sb = sec('sebep');
+  const tk = sec('takim'), pr = sec('personel'), sb = sec('sebep'), vr = sec('vardiya');
   const m = new Map();
-  ykSl.kayitlar.filter(x => (!tk.size || tk.has(ykAnahtar(x.takim))) && (!pr.size || pr.has(x.sicil)) && (!sb.size || sb.has(ykAnahtar(x.sebep)))).forEach(x => {
-    if (!m.has(x.sicil)) m.set(x.sicil, { sicil: x.sicil, ad: x.ad.toLocaleUpperCase('tr-TR'), takim: x.takim.toLocaleUpperCase('tr-TR'), gun: new Map() });
-    m.get(x.sicil).gun.set(x.t, x.sebep);
+  ykSl.kayitlar.filter(x => (!tk.size || tk.has(ykAnahtar(x.takim))) && (!pr.size || pr.has(x.sicil)) && (!sb.size || sb.has(ykAnahtar(x.sebep))) && (!vr.size || vr.has(x.vardiya))).forEach(x => {
+    if (!m.has(x.sicil)) m.set(x.sicil, { sicil: x.sicil, ad: x.ad.toLocaleUpperCase('tr-TR'), takim: x.takim.toLocaleUpperCase('tr-TR'), gun: new Map(), vardiya: new Map() });
+    m.get(x.sicil).gun.set(x.t, x.sebep); m.get(x.sicil).vardiya.set(x.t, x.vardiya);
   });
   // Önce takım lideri A→Z, sonra liderin personeli A→Z
   return [...m.values()].sort((a, b) => a.takim.localeCompare(b.takim, 'tr') || a.ad.localeCompare(b.ad, 'tr'));
@@ -6746,7 +6751,7 @@ function ykSlCiz(){
     '<tr><th>Sicil</th><th>Ad Soyad</th><th>Takım Lideri</th><th class="sayi">Toplam</th>' +
     gunler.map(t => `<th class="gun${ykHaftaSonu(t) ? ' hs' : ''}" title="${t}">${t.slice(0, 2)}</th>`).join('') + '</tr>' +
     l.map((x, i) => `<tr${i && x.takim !== l[i - 1].takim ? ' class="tl-ayrac"' : ''}><td>${x.sicil}</td><td>${ykEsc(x.ad)}</td><td>${ykEsc(x.takim)}</td><td class="sayi">${x.gun.size}</td>` +
-      gunler.map(t => { const sb = x.gun.get(t); if (!sb) return '<td class="gun"></td>'; const g = ykSebepGorunum(ykAyar, sb); return `<td class="gun" style="background:${g.renk};" title="${t} · ${ykEsc(sb)}">${ykEsc(g.kod)}</td>`; }).join('') + '</tr>').join('');
+      gunler.map(t => { const sb = x.gun.get(t); if (!sb) return '<td class="gun"></td>'; const g = ykSebepGorunum(ykAyar, sb); return `<td class="gun" style="background:${g.renk};" title="${t} · ${ykEsc(sb)}${x.vardiya.get(t) ? ' · ' + ykEsc(x.vardiya.get(t)) : ''}">${ykEsc(g.kod)}</td>`; }).join('') + '</tr>').join('');
 }
 document.getElementById('ykSlExcelBtn').addEventListener('click', async () => {
   const l = ykSlSatirlar(); if (!l.length) return;

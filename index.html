@@ -584,6 +584,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
                 <button class="btn y-btn" id="ykGunIleri" title="Sonraki gün (giriş kaydı olan)">▶</button>
               </div>
               <div class="row">
+                <label title="Normal: tüm vardiyalar. Sabah vardiyası seçilince vardiyası henüz başlamamış olanlar (ör. 10:00-19:00) hesaba, listelere, maile ve Excel'e girmez; kayıt yapılmaz.">Hesapla: <select id="ykModSec"><option value="">Normal</option><option value="sabah">08:00 Vardiyası İçin</option></select></label>
                 <button class="btn" id="ykKopyalaBtn">📋 Maile Kopyala</button>
                 <button class="btn" id="ykExcelBtn">⬇ Excel'e Aktar</button>
                 <button class="btn ok" id="ykKaydetBtn">💾 Kaydet</button>
@@ -5359,14 +5360,16 @@ function ykGecikmeSn(vardiya, login){
 //  ayar: ykAyarlariKur çıktısı · tarih: "GG.AA.YYYY"
 //  planGun: Map(sicil→plandaki değer) ya da null (o hafta plan yok) · driveGun: Map(sicil→VARDİYA değeri) ya da null
 //  giris: Map(ykAd(Tegsoft adı)→{ilk, tarihsiz, gece}) · manuel: Map(sicil→{sebep, grup}) (panelden elle girilen)
-function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris){
+//  sinir: "SS:DD" verilirse vardiyası bu saatten sonra başlayanlar (henüz gelmemiş vardiya) hiç sayılmaz (sabah ön yoklaması, 20.12.2026)
+function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris, sinir){
   giris = ykAdlariTasi(giris, ayar);
   manuel = manuel || new Map();
   elleGiris = elleGiris || new Map();
   const grupOf = v => ayar.sebepGrup.get(ykAnahtar(v)) || '';
   const kodVardiyasi = v => ayar.sebepVardiya.get(ykAnahtar(v)) || ayar.varsayilanVardiya || '';
   const sira = ykSira(tarih);
-  const kisiler = [], uyarilar = [];
+  let kisiler = [];
+  const uyarilar = [];
   const bilinen = new Set();
   for (const p of ayar.personel){
     bilinen.add(ykAd(p.tegsoft));
@@ -5436,6 +5439,7 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris){
                    planli: planli && !calismiyor, satirAd: vardiyaSon && !calismiyor ? `${vardiyaSon} ${p.gorev || rg}` : '',
                    geldi: !!login && planli && !calismiyor && !sebepGrup });
   }
+  if (sinir) kisiler = kisiler.filter(k => !k.vardiya || k.vardiya.slice(0, 5) <= sinir);
   // DÜZENLEME sayfasındaki "Açıklama" sütunu: büyük harf değer + renk türü (izin / sm / off / bilgi).
   for (const k of kisiler){
     const p = ayar.personel.find(x => x.sicil === k.sicil);
@@ -5821,6 +5825,7 @@ async function ykGunlukHesapla(){
     ykSebepEk = new Set();
     if (arsivle.eklenen.length) planUyari.push(`Gün içinde giren ${arsivle.eklenen.length} kişinin girişi Günlük Veri arşivinden alındı: ${arsivle.eklenen.join(', ')}.`);
     ykGirdi = { ayar, tarih, planGun, driveGun, giris, planUyari, staff: arsivTum.staff.get(tarih) || new Map() };
+    document.getElementById('ykModSec').value = '';   // her yeni hazırlamada Normal hesaplama
     ykYenidenHesapla();
   } catch(err){ ykDurum('ykGunlukDurum', '✗ ' + err.message, 'err'); }
 }
@@ -5850,10 +5855,22 @@ function ykUyariCiz(uyarilar){
     (acik ? `<div style="margin-top:4px;">${uyarilar.map(satir).join('')}</div>` : '');
   document.getElementById('ykUyariBas').onclick = () => { try { localStorage.setItem('ykUyariAcik', acik ? '0' : '1'); } catch (e){} ykUyariCiz(uyarilar); };
 }
+// Sabah ön yoklaması: o günün personel (SM dışı) vardiyalarının en erken başlangıcı (ör. 08:00)
+let ykSabahSinir = '';
 function ykYenidenHesapla(){
   const g = ykGirdi;
   ykDurum('ykKayitDurum', '');
-  ykSonuc = ykHesapla(g.ayar, g.tarih, g.planGun, g.driveGun, g.giris, ykManuel, ykElleGiris);
+  const tam = ykHesapla(g.ayar, g.tarih, g.planGun, g.driveGun, g.giris, ykManuel, ykElleGiris);
+  const baslar = tam.kisiler.filter(k => k.planli && k.rg !== 'SM' && k.vardiya).map(k => k.vardiya.slice(0, 5)).sort();
+  ykSabahSinir = baslar[0] || '';
+  const sec = document.getElementById('ykModSec');
+  sec.options[1].textContent = `${ykSabahSinir || '08:00'} Vardiyası İçin`;
+  sec.options[1].disabled = !ykSabahSinir;
+  if (!ykSabahSinir) sec.value = '';
+  const sabah = sec.value === 'sabah';
+  document.getElementById('ykKaydetBtn').disabled = sabah;
+  document.getElementById('ykKaydetBtn').title = sabah ? `${ykSabahSinir} vardiyası ön yoklaması kaydedilmez; kaydetmek için Normal'e geç` : '';
+  ykSonuc = sabah ? ykHesapla(g.ayar, g.tarih, g.planGun, g.driveGun, g.giris, ykManuel, ykElleGiris, ykSabahSinir) : tam;
   ykSonuc.staff = g.staff;
   ykSonuc.uyarilar = g.planUyari.concat(ykSonuc.uyarilar);
   ykSonucCiz();
@@ -5862,7 +5879,7 @@ function ykYenidenHesapla(){
 function ykSonucCiz(){
   const s = ykSonuc;
   document.getElementById('ykSonuc').style.display = 'block';
-  document.getElementById('ykBaslik').textContent = `${s.tarih} Tarihli Vardiya Raporu`;
+  document.getElementById('ykBaslik').textContent = `${s.tarih} Tarihli Vardiya Raporu` + (document.getElementById('ykModSec').value === 'sabah' ? ` (${ykSabahSinir} Vardiyası)` : '');
   ykGunOklari();
   ykUyariCiz(s.uyarilar);
   document.getElementById('ykOzetTablo').innerHTML =
@@ -6125,8 +6142,9 @@ function ykSebepYokEngeli(){
   return true;
 }
 
+document.getElementById('ykModSec').addEventListener('change', () => { if (ykGirdi) ykYenidenHesapla(); });
 document.getElementById('ykKaydetBtn').addEventListener('click', async () => {
-  if (!ykSonuc) return;
+  if (!ykSonuc || document.getElementById('ykModSec').value === 'sabah') return;
   const btn = document.getElementById('ykKaydetBtn'); btn.disabled = true;
   ykDurum('ykKayitDurum', 'Kaydediliyor…');
   try {

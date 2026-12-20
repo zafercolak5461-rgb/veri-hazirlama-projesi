@@ -690,6 +690,8 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <label id="ykPerOzelTurWrap" style="display:none;">Yeni özel durum türü: <select id="ykPerOzelTur"><option>Bilgi</option><option>İzin</option></select></label>
             <label>Başlangıç: <input type="date" id="ykPerBaslangic"></label>
             <label>Bitiş: <input type="date" id="ykPerBitis"></label>
+            <label title="İşten ayrılan kişi silinmez: Pasif Tarihi'nden itibaren yoklamada ve günlük veride sayılmaz, önceki günler eskisi gibi kalır"><input type="checkbox" id="ykPerPasif"> Pasif</label>
+            <label id="ykPerPasifWrap" style="display:none;">Pasif Tarihi: <input type="date" id="ykPerPasifTarih"></label>
             <button class="btn ok" id="ykPerKaydetBtn">💾 Kaydet</button>
             <button class="btn" id="ykPerTemizleBtn">Temizle</button>
           </div>
@@ -5167,7 +5169,10 @@ function ykSutun(baslik, ad){ const a = ykAnahtar(ad); return (baslik || []).fin
 
 // Sheets satırlarından ayar tabloları.
 const YK_ESKI_AD_BASLIK = 'Eski Tegsoft Adları';
-const YK_PERSONEL_BASLIK = ['Sicil', 'Tegsoft Adı', 'Ad Soyad', 'Görev', 'Özel Durum', 'Özel Durum Bitiş', 'Takım Lideri', YK_ESKI_AD_BASLIK, 'Özel Durum Başlangıç'];
+const YK_PERSONEL_BASLIK = ['Sicil', 'Tegsoft Adı', 'Ad Soyad', 'Görev', 'Özel Durum', 'Özel Durum Bitiş', 'Takım Lideri', YK_ESKI_AD_BASLIK, 'Özel Durum Başlangıç', 'Pasif Tarihi'];
+// Pasif: işten ayrılan kişi listeden silinmez; Pasif Tarihi'nden (dahil) itibaren hiçbir güne sayılmaz,
+// önceki günler (geçmiş yeniden hesaplanınca) eskisi gibi kalır (20.12.2026).
+function ykPasifMi(p, tarih){ return !!(p && p.pasif && ykSira(p.pasif) <= ykSira(tarih)); }
 // Özel durum o gün geçerli mi: Başlangıç (boşsa sınırsız) ≤ gün ≤ Bitiş (boşsa sınırsız)
 function ykOzelAktifMi(p, tarih){
   if (!p || !p.ozel) return false;
@@ -5191,13 +5196,13 @@ function ykAyarlariKur(personelRows, gorevRows, sebepRows, ozelRows, ayarRows){
   const bas = personelRows[0] || [];
   const c = { sicil: ykSutun(bas,'Sicil'), teg: ykSutun(bas,'Tegsoft Adı'), ad: ykSutun(bas,'Ad Soyad'), gorev: ykSutun(bas,'Görev'),
               ozel: ykSutun(bas,'Özel Durum'), bitis: ykSutun(bas,'Özel Durum Bitiş'), takim: ykSutun(bas,'Takım Lideri'),
-              eski: ykSutun(bas, YK_ESKI_AD_BASLIK), baslangic: ykSutun(bas, 'Özel Durum Başlangıç') };
+              eski: ykSutun(bas, YK_ESKI_AD_BASLIK), baslangic: ykSutun(bas, 'Özel Durum Başlangıç'), pasif: ykSutun(bas, 'Pasif Tarihi') };
   if (c.sicil < 0 || c.teg < 0) throw new Error('PERSONEL sekmesinde "Sicil" ve "Tegsoft Adı" başlıkları bulunamadı.');
   const temiz = v => String(v == null ? '' : v).replace(/ /g, ' ').trim();
   const al = (r, i) => i >= 0 ? temiz(r[i]) : '';
   const personel = personelRows.slice(1).map((r, i) => ({
     satir: i + 2, sicil: al(r, c.sicil), tegsoft: al(r, c.teg), ad: al(r, c.ad) || al(r, c.teg),
-    gorev: al(r, c.gorev), ozel: al(r, c.ozel), bitis: ykTarih(al(r, c.bitis)), baslangic: ykTarih(al(r, c.baslangic)), takim: al(r, c.takim),
+    gorev: al(r, c.gorev), ozel: al(r, c.ozel), bitis: ykTarih(al(r, c.bitis)), baslangic: ykTarih(al(r, c.baslangic)), pasif: ykTarih(al(r, c.pasif)), takim: al(r, c.takim),
     eskiAdlar: al(r, c.eski).split(/[,;]/).map(x => x.trim()).filter(Boolean),
   })).filter(p => p.sicil);
   // Eski Tegsoft adı → güncel Tegsoft adı (soyadı değişenler). Raporda eski adla gelen satır bu kişiye sayılır.
@@ -5361,8 +5366,6 @@ function ykGecikmeSn(vardiya, login){
 //  planGun: Map(sicil→plandaki değer) ya da null (o hafta plan yok) · driveGun: Map(sicil→VARDİYA değeri) ya da null
 //  giris: Map(ykAd(Tegsoft adı)→{ilk, tarihsiz, gece}) · manuel: Map(sicil→{sebep, grup}) (panelden elle girilen)
 //  sinir: "SS:DD" verilirse vardiyası bu saatten sonra başlayanlar (henüz gelmemiş vardiya) hiç sayılmaz (sabah ön yoklaması, 20.12.2026)
-// İşten çıkanın özel durumu: Başlangıç = çıkış tarihi; o ayın sonuna kadar yazılır, sonraki aylarda yoklamada yer almaz.
-const YK_CIKIS_OZEL = 'İstifa';
 function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris, sinir){
   giris = ykAdlariTasi(giris, ayar);
   manuel = manuel || new Map();
@@ -5377,10 +5380,10 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris, sin
     bilinen.add(ykAd(p.tegsoft));
     // O gün personel değilse hiç sayılmaz (20.12.2026):
     //  • Drive VARDİYA'daki İşe Giriş Tarihi bu günden sonraysa (henüz işe başlamamış)
-    //  • Özel durumu İstifa ise ve bu gün, İstifa Başlangıç (çıkış) tarihinin ayından sonraysa (ay sonuna kadar "İstifa" yazılır)
+    //  • Personel Listesi'nde Pasif Tarihi bu gün ya da öncesiyse
     const iseGiris = driveGun && driveGun.iseGiris ? driveGun.iseGiris.get(p.sicil) : '';
     if (iseGiris && ykSira(iseGiris) > sira) continue;
-    if (ykAnahtar(p.ozel) === ykAnahtar(YK_CIKIS_OZEL) && p.baslangic && Math.floor(sira / 100) > Math.floor(ykSira(p.baslangic) / 100)) continue;
+    if (ykPasifMi(p, tarih)) continue;
     const rg = ayar.gorevGrup.get(ykAnahtar(p.gorev)) || 'Asistan';
     const driveVal = driveGun ? (driveGun.get(p.sicil) || '') : '';
     // Drive VARDİYA esas: kişinin Drive'da değeri varsa Haftalık Plan'a bakılmaz; plan yalnız Drive'da boşsa yedektir.
@@ -5553,7 +5556,7 @@ async function ykGunSatirlariniYaz(sekme, tarih, yeni, sutun){
 }
 let ykAyar = null;
 async function ykAyarYukle(){
-  const [p, g, s, o, a] = await ykOku([`'${YK_TAB.personel}'!A1:I2000`, `'${YK_TAB.gorev}'!A1:B200`, `'${YK_TAB.sebep}'!A1:F500`, `'${YK_TAB.ozel}'!A1:D200`, `'${YK_TAB.ayar}'!A1:B100`]);
+  const [p, g, s, o, a] = await ykOku([`'${YK_TAB.personel}'!A1:J2000`, `'${YK_TAB.gorev}'!A1:B200`, `'${YK_TAB.sebep}'!A1:F500`, `'${YK_TAB.ozel}'!A1:D200`, `'${YK_TAB.ayar}'!A1:B100`]);
   ykAyar = ykAyarlariKur(p, g, s, o, a);
   // Vardiya kontrol eşiği (dk): Günlük Veri › Vardiya Kontrolü Eşiği ile aynı ayar (AYARLAR)
   try { ykAyar.vkEsik = gvStilKur(a).vkEsik; } catch(e){ ykAyar.vkEsik = 45; }
@@ -6834,6 +6837,7 @@ function ykVardiyaYokPlan(ayar, hafta){
   const haftaSonuMu = t => { const m = t.match(/^(\d{2})\.(\d{2})\.(\d{4})$/); const g = new Date(+m[3], +m[2] - 1, +m[1]).getDay(); return g === 0 || g === 6; };
   for (const p of ayar.personel){
     if ((ayar.gorevGrup.get(ykAnahtar(p.gorev)) || '') === 'SM') continue;
+    if (ykPasifMi(p, gunler[0])) continue;
     const ozelSaat = p.ozel ? ayar.ozelVySaat.get(ykAnahtar(p.ozel)) : '';
     kisiler.set(p.sicil, { ad: p.ad, gunler: gunler.map(t => {
       if (haftaSonuMu(t)) return ayar.vyHaftaSonu;
@@ -7312,19 +7316,23 @@ function ykPerOzelTurGoster(){
   document.getElementById('ykPerOzelTurWrap').style.display = yeni ? '' : 'none';
 }
 document.getElementById('ykPerOzel').addEventListener('input', ykPerOzelTurGoster);
+function ykPerPasifGoster(){ document.getElementById('ykPerPasifWrap').style.display = document.getElementById('ykPerPasif').checked ? '' : 'none'; }
+document.getElementById('ykPerPasif').addEventListener('change', ykPerPasifGoster);
 function ykPerCiz(){
   const q = ykAnahtar(document.getElementById('ykPerAra').value);
   const liste = ykAyar.personel.filter(p => !q || ykAnahtar(`${p.sicil} ${p.ad} ${p.tegsoft} ${p.gorev} ${p.ozel} ${p.takim}`).includes(q))
-    .sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
-  document.getElementById('ykPerSayi').textContent = `${ykAyar.personel.length} kişi` + (q ? ` · ${liste.length} gösteriliyor` : '');
+    .sort((a, b) => (!!a.pasif - !!b.pasif) || a.ad.localeCompare(b.ad, 'tr'));   // pasifler en sonda
+  const nPasif = ykAyar.personel.filter(p => p.pasif).length;
+  document.getElementById('ykPerSayi').textContent = `${ykAyar.personel.length} kişi` + (nPasif ? ` (${nPasif} pasif)` : '') + (q ? ` · ${liste.length} gösteriliyor` : '');
   const bugun = ykSira(ykTarih(new Date()));
-  document.getElementById('ykPerTablo').innerHTML = '<tr><th>Sicil</th><th>Ad Soyad</th><th>Tegsoft Adı</th><th>Görev</th><th>Takım Lideri</th><th>Özel Durum</th><th>Başlangıç</th><th>Bitiş</th><th>Kalan</th><th></th></tr>' +
+  document.getElementById('ykPerTablo').innerHTML = '<tr><th>Sicil</th><th>Ad Soyad</th><th>Tegsoft Adı</th><th>Görev</th><th>Takım Lideri</th><th>Özel Durum</th><th>Başlangıç</th><th>Bitiş</th><th>Kalan</th><th>Pasif</th><th></th></tr>' +
     liste.map(p => {
       const bitti = p.bitis && ykSira(p.bitis) < bugun;
       const kalan = p.ozel && !bitti ? ykKalanGun(p.bitis, ykTarih(new Date())) : null;
-      return `<tr><td>${p.sicil}</td><td>${ykEsc(p.ad)}</td><td>${ykEsc(p.tegsoft)}</td><td>${ykEsc(p.gorev)}</td><td>${ykEsc(p.takim)}</td>` +
+      return `<tr${p.pasif ? ' class="soluk"' : ''}><td>${p.sicil}</td><td>${ykEsc(p.ad)}</td><td>${ykEsc(p.tegsoft)}</td><td>${ykEsc(p.gorev)}</td><td>${ykEsc(p.takim)}</td>` +
         `<td class="${bitti ? 'soluk' : ''}">${ykEsc(p.ozel)}${bitti ? ' (bitti)' : ''}</td><td>${p.baslangic || ''}</td><td>${p.bitis}</td>` +
         `<td class="${kalan != null && kalan <= ykAyar.uyariGun ? 'yaklasan' : ''}">${ykKalanYazi(kalan)}</td>` +
+        `<td>${p.pasif ? `Pasif · ${p.pasif}` : ''}</td>` +
         `<td><button class="btn y-btn" data-perduz="${p.sicil}">Düzenle</button> <button class="btn y-btn${ykPerSilinecek === p.sicil ? ' onay' : ''}" data-persil="${p.sicil}">${ykPerSilinecek === p.sicil ? 'Emin misin? Çıkar' : 'Çıkar'}</button></td></tr>`;
     }).join('');
 }
@@ -7341,6 +7349,9 @@ function ykPerFormaYukle(p){
   document.getElementById('ykPerTakim').value = p.takim || '';
   document.getElementById('ykPerBitis').value = ykTarihToIso(p.bitis);
   document.getElementById('ykPerBaslangic').value = ykTarihToIso(p.baslangic);
+  document.getElementById('ykPerPasif').checked = !!p.pasif;
+  document.getElementById('ykPerPasifTarih').value = ykTarihToIso(p.pasif);
+  ykPerPasifGoster();
   ykPerOzelTurGoster();
   ykDurum('ykPerDurum', '');
 }
@@ -7372,7 +7383,8 @@ document.getElementById('ykPerTablo').addEventListener('click', e => {
 function ykPerTemizle(){
   ykPerDuzenlenen = null;
   document.getElementById('ykPerFormBaslik').textContent = 'Kişi Ekle';
-  ['ykPerSicil','ykPerTegsoft','ykPerAd','ykPerBitis','ykPerBaslangic','ykPerOzel','ykPerTakim'].forEach(id => document.getElementById(id).value = '');
+  ['ykPerSicil','ykPerTegsoft','ykPerAd','ykPerBitis','ykPerBaslangic','ykPerOzel','ykPerTakim','ykPerPasifTarih'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('ykPerPasif').checked = false; ykPerPasifGoster();
   ykPerOzelTurGoster();
 }
 document.getElementById('ykPerTemizleBtn').addEventListener('click', ykPerTemizle);
@@ -7387,10 +7399,12 @@ document.getElementById('ykPerKaydetBtn').addEventListener('click', async () => 
     ozel: varOlan || ozelHam,
     bitis: ykIsoToTarih(document.getElementById('ykPerBitis').value),
     baslangic: ykIsoToTarih(document.getElementById('ykPerBaslangic').value),
+    pasif: document.getElementById('ykPerPasif').checked ? ykIsoToTarih(document.getElementById('ykPerPasifTarih').value) : '',
     takim: (() => { const v = document.getElementById('ykPerTakim').value.replace(/\s+/g, ' ').trim(); const b = ykAyar.takimlar.find(t => ykAnahtar(t) === ykAnahtar(v)); return b || v.toLocaleUpperCase('tr-TR'); })(),
   };
   if (!/^\d{4,6}$/.test(k.sicil) || !k.tegsoft){ ykDurum('ykPerDurum', 'Sicil (sayı) ve Tegsoft adı zorunlu.', 'err'); return; }
   if (!k.ad) k.ad = k.tegsoft;
+  if (document.getElementById('ykPerPasif').checked && !k.pasif){ ykDurum('ykPerDurum', 'Pasif işaretliyse Pasif Tarihi gir (kişinin artık sayılmayacağı ilk gün).', 'err'); return; }
   // Yeni özel durum: önce ÖZEL DURUMLAR'a eklenir (tablodan yeniden okunup), sonra kişi kaydedilir.
   if (ozelHam && !varOlan){
     const tur = document.getElementById('ykPerOzelTur').value;
@@ -7423,7 +7437,7 @@ async function ykPerYaz(degistir, mesaj, formuTemizle){
     const liste = degistir(ykAyar.personel.map(p => Object.assign({}, p)));
     liste.sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
     await ykBaslikYaz(YK_TAB.personel, YK_PERSONEL_BASLIK);
-    await ykSekmeYaz(YK_TAB.personel, liste.map(p => [p.sicil, p.tegsoft, p.ad, p.gorev, p.ozel, p.bitis, p.takim || '', (p.eskiAdlar || []).join(', '), p.baslangic || '']));
+    await ykSekmeYaz(YK_TAB.personel, liste.map(p => [p.sicil, p.tegsoft, p.ad, p.gorev, p.ozel, p.bitis, p.takim || '', (p.eskiAdlar || []).join(', '), p.baslangic || '', p.pasif || '']));
     await ykAyarYukle();
     ykPerFormSecenek();
     if (formuTemizle) ykPerTemizle();
@@ -7904,6 +7918,7 @@ function gvHesapla(g){
   const formulHata = new Set();
   const kisiler = [];
   for (const p of ayar.personel){
+    if (ykPasifMi(p, tarih)) continue;
     const a = ykAd(p.tegsoft);
     const d1 = dr.veri.get(a), d2 = mt.veri.get(a), gi = giris.get(a);
     const vardiya = g.planGun ? ykVardiya(g.planGun.get(p.sicil)) : '';
@@ -8389,7 +8404,7 @@ async function gvSonuGetir(){
     for (const g of son.gunler){
       // Gelmeyenler ayrıca saklanmaz: Personel Listesi'nde olup kayıtta çalışan olarak bulunmayan herkes gelmeyendir.
       const calisan = new Map(g.kisiler.filter(k => !k.yok).map(k => [k.sicil, k]));
-      const kisiler = ayar.personel.map(p => calisan.get(p.sicil) || gvGelmeyen(p, g.tarih, ayar));
+      const kisiler = ayar.personel.filter(p => calisan.has(p.sicil) || !ykPasifMi(p, g.tarih)).map(p => calisan.get(p.sicil) || gvGelmeyen(p, g.tarih, ayar));
       const listede = new Set(ayar.personel.map(p => p.sicil));
       calisan.forEach((k, sc) => { if (!listede.has(sc)) kisiler.push(k); });   // listeden çıkarılmış ama o gün çalışmış
       let hpGun = null;

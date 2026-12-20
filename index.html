@@ -5361,6 +5361,8 @@ function ykGecikmeSn(vardiya, login){
 //  planGun: Map(sicil→plandaki değer) ya da null (o hafta plan yok) · driveGun: Map(sicil→VARDİYA değeri) ya da null
 //  giris: Map(ykAd(Tegsoft adı)→{ilk, tarihsiz, gece}) · manuel: Map(sicil→{sebep, grup}) (panelden elle girilen)
 //  sinir: "SS:DD" verilirse vardiyası bu saatten sonra başlayanlar (henüz gelmemiş vardiya) hiç sayılmaz (sabah ön yoklaması, 20.12.2026)
+// İşten çıkanın özel durumu: Başlangıç = çıkış tarihi; o ayın sonuna kadar yazılır, sonraki aylarda yoklamada yer almaz.
+const YK_CIKIS_OZEL = 'İstifa';
 function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris, sinir){
   giris = ykAdlariTasi(giris, ayar);
   manuel = manuel || new Map();
@@ -5373,6 +5375,12 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris, sin
   const bilinen = new Set();
   for (const p of ayar.personel){
     bilinen.add(ykAd(p.tegsoft));
+    // O gün personel değilse hiç sayılmaz (20.12.2026):
+    //  • Drive VARDİYA'daki İşe Giriş Tarihi bu günden sonraysa (henüz işe başlamamış)
+    //  • Özel durumu İstifa ise ve bu gün, İstifa Başlangıç (çıkış) tarihinin ayından sonraysa (ay sonuna kadar "İstifa" yazılır)
+    const iseGiris = driveGun && driveGun.iseGiris ? driveGun.iseGiris.get(p.sicil) : '';
+    if (iseGiris && ykSira(iseGiris) > sira) continue;
+    if (ykAnahtar(p.ozel) === ykAnahtar(YK_CIKIS_OZEL) && p.baslangic && Math.floor(sira / 100) > Math.floor(ykSira(p.baslangic) / 100)) continue;
     const rg = ayar.gorevGrup.get(ykAnahtar(p.gorev)) || 'Asistan';
     const driveVal = driveGun ? (driveGun.get(p.sicil) || '') : '';
     // Drive VARDİYA esas: kişinin Drive'da değeri varsa Haftalık Plan'a bakılmaz; plan yalnız Drive'da boşsa yedektir.
@@ -5501,7 +5509,10 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris, sin
   }
   if (driveGun && driveGun.bos && driveGun.bos.size){
     const bk = kisiler.filter(k => driveGun.bos.has(k.sicil));
-    if (bk.length) uyarilar.push(`Drive VARDİYA'da "${[...new Set(driveGun.bos.values())].join('", "')}" yazan ${bk.length} kişinin vardiyası Haftalık Plan'dan alındı: ${bk.map(k => k.ad).join(', ')}.`);
+    const deger = `"${[...new Set(driveGun.bos.values())].join('", "')}"`;
+    // Planda da değeri olmayanlar aşağıdaki "Drive VARDİYA'da da Haftalık Plan'da da değeri olmayan" uyarısında çıkar.
+    const planli = bk.filter(k => String(k.planVal).trim());
+    if (planli.length) uyarilar.push(`Drive VARDİYA'da ${deger} yazan ${planli.length} kişinin vardiyası Haftalık Plan'dan alındı: ${planli.map(k => k.ad).join(', ')}.`);
   }
   const disari = [...giris.entries()].filter(([a, g]) => g.ilk && !bilinen.has(a)).map(([a]) => a);
   if (disari.length) uyarilar.push(`Personel listesinde olmayan ${disari.length} Tegsoft girişi: ${disari.join(', ')}. Bunlar sayılmadı; kişi listede başka adla kayıtlıysa Tegsoft Adı'nı düzelt.`);
@@ -5591,6 +5602,10 @@ async function ykDriveGun(tarih, onbellek){
     if (ci < 0 || si < 0) return null;
     const out = new Map();
     out.bos = new Map();   // sicil → Drive'daki boş sayılan değer (ör. Kayıt Yok)
+    // out.iseGiris: sicil → İşe Giriş Tarihi (GG.AA.YYYY). O tarihten önceki günlerde kişi yoklamada yer almaz (20.12.2026).
+    out.iseGiris = new Map();
+    const gi = ykSutun(bas, 'İşe Giriş Tarihi');
+    if (gi >= 0) rows.slice(1).forEach(r => { const s = String(r[si] || '').trim(), t = ykTarih(r[gi]); if (s && t) out.iseGiris.set(s, t); });
     rows.slice(1).forEach(r => {
       const s = String(r[si] || '').trim(); if (!s) return;
       let v = String(r[ci] == null ? '' : r[ci]).trim();

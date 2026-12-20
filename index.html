@@ -5439,6 +5439,10 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris, sin
                    planli: planli && !calismiyor, satirAd: vardiyaSon && !calismiyor ? `${vardiyaSon} ${p.gorev || rg}` : '',
                    geldi: !!login && planli && !calismiyor && !sebepGrup });
   }
+  // Kontrol: vardiya başından eşik (Vardiya Kontrolü Eşiği, dk) ve daha erken giriş → vardiya yanlış girilmiş olabilir (20.12.2026)
+  const vkE = (ayar.vkEsik || 45) * 60;
+  const erken = kisiler.filter(k => k.gercekVardiya && k.login && !k.elleGiris && (ykGecikmeSn(k.gercekVardiya, k.login) ?? 0) <= -vkE);
+  if (erken.length) uyarilar.push(`Vardiyası yanlış girilmiş olabilir (girişi vardiya başından ${ayar.vkEsik || 45} dk ya da daha önce): ${erken.map(k => `${k.ad} (${k.gercekVardiya}, giriş ${k.login.slice(0,5)})`).join(', ')}. Drive VARDİYA'yı düzeltip yoklamayı yeniden hazırla.`);
   if (sinir) kisiler = kisiler.filter(k => !k.vardiya || k.vardiya.slice(0, 5) <= sinir);
   // DÜZENLEME sayfasındaki "Açıklama" sütunu: büyük harf değer + renk türü (izin / sm / off / bilgi).
   for (const k of kisiler){
@@ -5540,6 +5544,8 @@ let ykAyar = null;
 async function ykAyarYukle(){
   const [p, g, s, o, a] = await ykOku([`'${YK_TAB.personel}'!A1:I2000`, `'${YK_TAB.gorev}'!A1:B200`, `'${YK_TAB.sebep}'!A1:F500`, `'${YK_TAB.ozel}'!A1:D200`, `'${YK_TAB.ayar}'!A1:B100`]);
   ykAyar = ykAyarlariKur(p, g, s, o, a);
+  // Vardiya kontrol eşiği (dk): Günlük Veri › Vardiya Kontrolü Eşiği ile aynı ayar (AYARLAR)
+  try { ykAyar.vkEsik = gvStilKur(a).vkEsik; } catch(e){ ykAyar.vkEsik = 45; }
   return ykAyar;
 }
 // PLAN sekmesi → { planlar: Map(haftaBaşı→Map(tarih→Map(sicil→değer))), bolumler: Map(hafta→{Personel:Set, 'Sosyal Medya':Set}), cakisma: Map(hafta→Set) }

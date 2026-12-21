@@ -5505,7 +5505,7 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris, sin
   const sebepsiz = kisiler.filter(k => k.exAciklama === 'SEBEP YOK');
   // Uyarılar
   if (!driveGun && !planGun) uyarilar.push(`${tarih} için Drive VARDİYA'da gün yok ve Haftalık Plan da yok: vardiyalar bilinmiyor.`);
-  else if (!driveGun) uyarilar.push(`Drive VARDİYA'da ${tarih} günü okunamadı: vardiya ve kodlar Haftalık Plan'dan alındı.`);
+  else if (!driveGun) uyarilar.push(`Drive VARDİYA'da ${tarih} günü okunamadı${ykDriveHata.get(tarih) ? ` (${ykDriveHata.get(tarih)})` : ''}: vardiya ve kodlar Haftalık Plan'dan alındı. "Yoklamayı Hazırla"ya yeniden basarak tekrar deneyebilirsin.`);
   else {
     const plansiz = kisiler.filter(k => !String(k.driveVal).trim() && !String(k.planVal).trim() && !k.sebepGrup && !k.manuel);
     if (plansiz.length) uyarilar.push(`Drive VARDİYA'da da Haftalık Plan'da da değeri olmayan ${plansiz.length} kişi: ${plansiz.map(k => k.ad).join(', ')}.`);
@@ -5593,16 +5593,26 @@ function ykVardiyaBirlestir(drive, plan){
   (drive || new Map()).forEach((v, sc) => { if (String(v == null ? '' : v).trim()) m.set(sc, v); });
   return m;
 }
+// Son VARDİYA okuma hatası (tarih → mesaj); uyarıda gösterilir (21.12.2026)
+const ykDriveHata = new Map();
 async function ykDriveGun(tarih, onbellek){
   const m = tarih.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
   const sekme = `${YK_AYLAR[Number(m[2]) - 1]}-${m[3]}`;
+  ykDriveHata.delete(tarih);
   try {
     const oku = () => getSheetValues(VARDIYA_SHEET_ID, `'${sekme}'!A1:AK400`);
-    const rows = onbellek ? await (onbellek[sekme] = onbellek[sekme] || oku()) : await oku();
+    // Okuma hata verirse (bağlantı / Google kota) 2 sn sonra bir kez daha denenir
+    const okuTekrar = () => oku().catch(e => { console.warn('VARDİYA okunamadı, yeniden deneniyor:', e.message); return new Promise(r => setTimeout(r, 2000)).then(oku); });
+    let rows;
+    if (onbellek){
+      onbellek[sekme] = onbellek[sekme] || okuTekrar();
+      try { rows = await onbellek[sekme]; } catch(e){ delete onbellek[sekme]; throw e; }
+    } else rows = await okuTekrar();
     const bas = rows[0] || [];
     const ci = bas.findIndex(h => ykTarih(h) === tarih);
     const si = ykSutun(bas, 'Sicil');
-    if (ci < 0 || si < 0) return null;
+    if (si < 0){ ykDriveHata.set(tarih, `"${sekme}" sekmesinde Sicil başlığı yok`); return null; }
+    if (ci < 0){ ykDriveHata.set(tarih, `"${sekme}" sekmesinde ${tarih} sütunu yok`); return null; }
     const out = new Map();
     out.bos = new Map();   // sicil → Drive'daki boş sayılan değer (ör. Kayıt Yok)
     // out.iseGiris: sicil → İşe Giriş Tarihi (GG.AA.YYYY). O tarihten önceki günlerde kişi yoklamada yer almaz (20.12.2026).
@@ -5628,7 +5638,7 @@ async function ykDriveGun(tarih, onbellek){
       for (const x of komsu){ const v = ykVardiya(r[x.i]); if (v){ out.hafta.set(s, v); break; } }
     });
     return out;
-  } catch(e){ console.warn('VARDİYA okunamadı:', e.message); return null; }
+  } catch(e){ console.warn('VARDİYA okunamadı:', e.message); ykDriveHata.set(tarih, e.message || 'bilinmeyen hata'); return null; }
 }
 // MANUEL SEBEP: o günün elle girilen sebepleri → Map(sicil→{sebep, grup})
 function ykManuelAyristir(rows, tarih){

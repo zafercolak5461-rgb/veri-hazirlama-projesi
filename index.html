@@ -10671,6 +10671,10 @@ function gtAyarSayfasi(){ if (!gtAy || !gtAy.degisti) gtAyarYukle(); }
 // ============================================================================
 const KP_DOSYA = '1c_UbNhrzunhYFkGfXEyMTvvfDhT3a1hkoLdJXy9tl1w';   // KÖPÜK TALEP DAĞILIMI
 const KP_PERSONEL = 'PERSONEL';
+// PERSONEL KÖPÜK (22.12.2026): aynı yükleme personel bazında da yazar — Tarih | Personel | Sicil | Lokasyon | Neden | Adet
+// (gün × kişi × neden; ad, sicil ve lokasyon PERSONEL listesinden). Lokasyon Raporları ve personel köpük analizi buradan okur.
+// Yüklenen dosyanın günleri sekmeden silinir, yenileri yazılır (çift kayıt olmaz); satırlar tarih, ad, neden sırasıyla tutulur.
+const KP_PER_KOPUK = 'PERSONEL KÖPÜK';
 // Raporun sütunları başlık adıyla bulunur (sıraya bakılmaz).
 const KP_RAPOR = { neden:'SECENEK_VALUE', ad:'AD', tarih:'TARIH', cagri:'CAGRI_ID' };
 // KP_SAYFALAR menü tanımı GV_SAYFALAR'ın yanında (panel köprüsü bu script'ten önce çalışır).
@@ -10755,6 +10759,8 @@ function kpGunler(ilk, son){
 // Asıl hesap: kayıtlar + personel + sekme başlıkları → il × gün × neden sayıları ve yazmayı engelleyen sorunlar.
 function kpHesapla(kayit, personel, sekmeler){
   const { harita, cakisma } = kpPersonelHarita(personel);
+  const kisi = new Map(); personel.forEach(p => { const k = kpAdAnahtar(p.ad); if (k && !kisi.has(k)) kisi.set(k, p); });
+  const perSayim = new Map();   // tarih|adAnahtarı|neden → { tarih, p, neden, adet }
   const sekmeAd = new Map(Object.keys(sekmeler).map(ad => [ykAnahtar(ad), ad]));
   const eksik = new Map(), lokasyonsuz = new Map(), nedensiz = new Map();
   const sayim = {};   // sekme → tarih → neden(başlık) → sayı
@@ -10777,6 +10783,8 @@ function kpHesapla(kayit, personel, sekmeler){
     }
     const g = ((sayim[sk] = sayim[sk] || {})[k.tarih] = sayim[sk][k.tarih] || {});
     g[col] = (g[col] || 0) + 1;
+    const pk = k.tarih + '|' + ak + '|' + col, ps = perSayim.get(pk);
+    if (ps) ps.adet++; else perSayim.set(pk, { tarih: k.tarih, p: kisi.get(ak), lok, neden: col, adet: 1 });
     sayilan++;
   });
   const gunler = tarihler.length ? kpGunler(tarihler[0], tarihler[tarihler.length - 1]) : [];
@@ -10786,7 +10794,7 @@ function kpHesapla(kayit, personel, sekmeler){
   const cakSayi = kayit.filter(k => cakisma.has(kpAdAnahtar(k.ad))).length;
   lokasyonsuz.forEach((n, l) => sorunlar.push(`"${l}" lokasyonu için tabloda sekme yok (${n} çağrı). PERSONEL'deki lokasyon adı sekme adıyla aynı olmalı.`));
   nedensiz.forEach((n, key) => { const [sk, nd] = key.split('|'); sorunlar.push(`"${nd || '(boş)'}" nedeni ${sk} sekmesinde sütun olarak yok (${n} çağrı).`); });
-  return { sayim, gunler, eksik, sorunlar, toplam: kayit.length, sayilan, cakSayi };
+  return { sayim, gunler, eksik, sorunlar, toplam: kayit.length, sayilan, cakSayi, perSayim };
 }
 // Bir sekmenin yazılacak satırı (başlık sırasıyla, Tarih hariç).
 function kpSatirDegerleri(baslik, gunSayim){
@@ -10802,7 +10810,7 @@ async function kpTabloOku(){
   const adlar = (meta.sheets || []).map(s => s.properties.title);
   const sheetId = new Map((meta.sheets || []).map(s => [s.properties.title, s.properties.sheetId]));
   if (!adlar.includes(KP_PERSONEL)) throw new Error(`KÖPÜK TALEP DAĞILIMI'nda "${KP_PERSONEL}" sekmesi yok.`);
-  const ilAdlar = adlar.filter(a => a !== KP_PERSONEL);
+  const ilAdlar = adlar.filter(a => a !== KP_PERSONEL && a !== KP_PER_KOPUK);
   const ranges = [`'${KP_PERSONEL}'!A1:C`].concat(ilAdlar.map(a => `'${a}'!A1:Z`));
   const q = '?' + ranges.map(r => 'ranges=' + encodeURIComponent(r)).join('&') + '&valueRenderOption=FORMATTED_VALUE';
   const veri = await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${KP_DOSYA}/values:batchGet${q}`);
@@ -10824,7 +10832,7 @@ async function kpTabloOku(){
     sekmeler[ad] = { baslik, tarihSatir, sonSatir, sheetId: sheetId.get(ad) };
   });
   if (!Object.keys(sekmeler).length) throw new Error('Tabloda il sekmesi bulunamadı (A1 = Tarih, başlıklarda Genel Toplam olan sekmeler aranır).');
-  return { personel, sekmeler };
+  return { personel, sekmeler, perKopukVar: adlar.includes(KP_PER_KOPUK), perKopukId: sheetId.get(KP_PER_KOPUK) };
 }
 
 // ---------- Sayfa ----------
@@ -11012,12 +11020,42 @@ document.getElementById('kpYazBtn').addEventListener('click', async () => {
     await batchUpdateValues(KP_DOSYA, data);
     if (bicim.length) await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${KP_DOSYA}:batchUpdate`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: bicim }) });
+    ykDurum('kpYazDurum', 'PERSONEL KÖPÜK yazılıyor…');
+    const perOzet = await kpPersonelKopukYaz(yeni);
+    if (perOzet) ozet.push(perOzet);
     kpTablo = await kpTabloOku();
     kpOnizlemeCiz();
     ykDurum('kpYazDurum', `✓ Yazıldı. ${ozet.join(' · ')}.` + (sirasiz.length ? ` Not: ${sirasiz.length} tarih tablodaki son tarihten önce olduğu için sona eklendi (sıralı değil).` : ''), 'ok');
   } catch(err){ ykDurum('kpYazDurum', '✗ ' + err.message, 'err'); }
   finally { btn.disabled = !(kpSonuc && !kpSonuc.sorunlar.length && kpSonuc.sayilan === kpSonuc.toplam); }
 });
+// PERSONEL KÖPÜK yazımı (22.12.2026): sekme okunur, yüklenen günlerin satırları çıkarılır, yenileri eklenir,
+// hepsi tarih / ad / neden sırasıyla sekmeye yeniden yazılır, artan eski satırlar temizlenir. Sekme yoksa yazılmaz (uyarı döner).
+async function kpPersonelKopukYaz(s){
+  if (!kpTablo.perKopukVar) return `${KP_PER_KOPUK} sekmesi yok, personel köpük yazılmadı`;
+  const v = await authFetch(KP_URL(`'${KP_PER_KOPUK}'!A1:F`) + '?valueRenderOption=FORMATTED_VALUE');
+  const T = v.values || [];
+  const bas = T.length ? T[0] : ['Tarih', 'Personel', 'Sicil', 'Lokasyon', 'Neden', 'Adet'];
+  const gunler = new Set(s.gunler);
+  const eski = T.slice(1).filter(r => r && r.length && String(r[0] || '').trim() !== '' && !gunler.has(ykTarih(r[0])));
+  const yeni = [...s.perSayim.values()].map(x => [x.tarih, String(x.p ? x.p.ad : '').replace(/\s+/g, ' ').trim().toLocaleUpperCase('tr-TR'), x.p ? x.p.sicil : '', x.p ? x.p.lokasyon : x.lok, x.neden, x.adet]);
+  const satirlar = eski.map(r => [ykTarih(r[0]) || r[0], r[1] || '', r[2] || '', r[3] || '', r[4] || '', r[5] == null ? '' : r[5]]).concat(yeni);
+  satirlar.sort((a, b) => (ykSira(a[0]) - ykSira(b[0])) || String(a[1]).localeCompare(String(b[1]), 'tr') || String(a[4]).localeCompare(String(b[4]), 'tr'));
+  // Sekme yetmezse satır eklenir (yazma ızgara dışına taşmasın)
+  const meta = await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${KP_DOSYA}?fields=sheets.properties(title,sheetId,gridProperties.rowCount)`);
+  const sp = (meta.sheets || []).map(x => x.properties).find(x => x.title === KP_PER_KOPUK);
+  const gerek = satirlar.length + 1, var_ = sp ? sp.gridProperties.rowCount : 0;
+  if (sp && gerek > var_) await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${KP_DOSYA}:batchUpdate`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: [{ appendDimension: { sheetId: sp.sheetId, dimension: 'ROWS', length: gerek - var_ + 500 } }] }) });
+  const PARCA = 20000;
+  for (let i = 0; i < satirlar.length; i += PARCA){
+    const p = satirlar.slice(i, i + PARCA);
+    await batchUpdateValues(KP_DOSYA, [{ range: `'${KP_PER_KOPUK}'!A${i + 2}:F${i + 1 + p.length}`, values: p }]);
+  }
+  if (T.length > gerek) await authFetch(KP_URL(`'${KP_PER_KOPUK}'!A${gerek + 1}:F${T.length}`, ':clear'), { method: 'POST' });
+  if (!T.length) await batchUpdateValues(KP_DOSYA, [{ range: `'${KP_PER_KOPUK}'!A1:F1`, values: [bas] }]);
+  return `${KP_PER_KOPUK}: ${yeni.length} satır yazıldı (${s.gunler.length} gün)`;
+}
 // ---------- Köpük Personel Listesi (PERSONEL sekmesi düzenleme) ----------
 // Satırlar tablodaki satır numarasıyla tutulur; Kaydet yalnız değişen satırları AYNI SATIRIN üzerine yazar,
 // yeni eklenenleri sona ekler. Kaydetmeden önce tablo yeniden okunur: arada biri satırı değiştirdiyse yazılmaz.

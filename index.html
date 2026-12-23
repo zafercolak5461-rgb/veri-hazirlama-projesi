@@ -160,10 +160,13 @@
   .nav-grup{ font-size:10.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--sb-dim2); padding:14px 12px 6px; border-top:1px solid var(--sb-line); margin-top:10px; }
   .yk-ust{ display:flex; flex-wrap:wrap; gap:16px 24px; align-items:flex-start; }
   .yk-ust-sol{ flex:1 1 620px; min-width:0; }
-  .yk-bugun{ flex:0 1 380px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); padding:12px 16px; font-size:13px; line-height:1.7; }
-  .yk-bugun .bas{ font-weight:700; margin-bottom:4px; }
-  .yk-bugun .var{ color:var(--ok); font-weight:700; } .yk-bugun .yok{ color:var(--dim); }
-  .yk-bugun .eski{ color:var(--accent); margin-top:4px; }
+  .yk-bugun{ flex:0 1 420px; border:1.5px solid var(--line); border-radius:10px; overflow:hidden; background:var(--panel2); font-size:13px; line-height:1.7; }
+  .yk-bugun .bas{ display:flex; gap:8px; justify-content:space-between; font-weight:700; padding:7px 14px; background:#5E5E5E; color:#fff; }
+  .yk-bugun .ic{ padding:9px 14px; }
+  .yk-bugun .im{ display:inline-block; width:18px; font-weight:700; }
+  .yk-bugun.yesil{ border-color:#3B6D11; background:#EAF3DE; color:#173404; } .yk-bugun.yesil .bas{ background:#3B6D11; }
+  .yk-bugun.sari{ border-color:#854F0B; background:#FAEEDA; color:#412402; } .yk-bugun.sari .bas{ background:#854F0B; }
+  .yk-bugun.kirmizi{ border-color:#A32D2D; background:#FCEBEB; color:#501313; } .yk-bugun.kirmizi .bas{ background:#A32D2D; }
   .yk-yan{ display:flex; flex-direction:column; gap:18px; }
   .yk-yan > div:first-child table.prev{ width:auto; min-width:520px; }
   #ykSebepTablo td.yaz{ width:20%; }
@@ -5911,8 +5914,13 @@ function ykKaydedilmemisVar(){
 let ykKartNo = 0;
 async function ykBugunKart(ac){
   const kart = document.getElementById('ykBugunKart'), bugun = ykTarih(new Date()), no = ++ykKartNo, hesapNo = ykHesapNo;
-  const bas = `<div class="bas">Bugünün Yoklaması · ${bugun}</div>`;
-  if (!kart.innerHTML) kart.innerHTML = bas + '<div class="yok">Okunuyor…</div>';
+  // renk: yesil = yüklendi ve kaydedildi, sari = kaydedilmedi (ya da kayıttan sonra yeni dosya yüklendi), kirmizi = yüklenmedi
+  const yaz = (renk, durum, ic) => {
+    kart.className = 'yk-bugun' + (renk ? ' ' + renk : '');
+    kart.innerHTML = `<div class="bas"><span>Bugünün Yoklaması · ${bugun}</span><span>${durum}</span></div><div class="ic">${ic}</div>`;
+  };
+  const satir = (im, t) => `<div><span class="im">${im}</span>${t}</div>`;
+  if (!kart.innerHTML) yaz('', '', 'Okunuyor…');
   const saat = z => { const m = String(z).match(/(\d{1,2}:\d{2})(?::\d{2})?\s*$/); return m ? m[1] : String(z); };
   try {
     const [ayar, [gir, kT, kZ]] = await Promise.all([ykAyarYukle(), ykOku([`'${YK_TAB.giris}'!A1:G200000`, `'${YK_TAB.kayit}'!A1:A200000`, `'${YK_TAB.kayit}'!I1:J200000`])]);
@@ -5924,10 +5932,14 @@ async function ykBugunKart(ac){
     const kim = ad => ad ? ' · ' + ykEsc(ad) : '';
     const ciz = () => {
       const eski = y && ykSonuc && ykSonuc.tarih === bugun && ykGirdi.yukleme !== y.zaman;
-      kart.innerHTML = bas +
-        (y ? `<div><span class="var">✓</span> Dosya yüklendi: <b>${ykEsc(saat(y.zaman))}</b>${kim(y.kim)} · ${y.kisi} kişi giriş yapmış</div>` : '<div class="yok">Bugünün dosyası henüz yüklenmedi</div>') +
-        (k ? `<div><span class="var">✓</span> Yoklama kaydedildi: <b>${ykEsc(saat(k[0] || ''))}</b>${kim(k[1])}</div>` : y ? '<div class="yok">Henüz kaydedilmedi</div>' : '') +
-        (eski ? '<div class="eski">Ekrandaki yoklama bu yüklemeden önceki girişlerle hazırlandı. Yenilemek için "Yoklamayı Hazırla"ya bas.</div>' : '');
+      if (!y){ yaz('kirmizi', 'Yüklenmedi', satir('✗', 'Bugünün dosyası henüz yüklenmedi')); return; }
+      const sn = z => { const m = String(z || '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/); return m ? m[1] * 3600 + m[2] * 60 + +(m[3] || 0) : 0; };
+      const sonraYuklendi = k && sn(y.zaman) > sn(k[0]);
+      yaz(k && !sonraYuklendi ? 'yesil' : 'sari', !k ? 'Kaydedilmedi' : sonraYuklendi ? 'Yeniden kaydedilmeli' : 'Tamam',
+        satir('✓', `Dosya yüklendi: <b>${ykEsc(saat(y.zaman))}</b>${kim(y.kim)} · ${y.kisi} kişi giriş yapmış`) +
+        (k ? satir('✓', `Yoklama kaydedildi: <b>${ykEsc(saat(k[0] || ''))}</b>${kim(k[1])}`) : satir('•', 'Henüz kaydedilmedi')) +
+        (sonraYuklendi ? satir('!', 'Kayıttan sonra yeni dosya yüklendi') : '') +
+        (eski ? satir('!', 'Ekrandaki yoklama bu yüklemeden önceki girişlerle hazırlandı. Yenilemek için "Yoklamayı Hazırla"ya bas.') : ''));
     };
     ciz();
     // Ekranda başka gün seçiliyse, kaydedilmemiş değişiklik varsa ya da bu arada bir hesaplama başladıysa dokunulmaz
@@ -5936,7 +5948,7 @@ async function ykBugunKart(ac){
     if (ykSonuc && ykSonuc.tarih === bugun && ykGirdi.yukleme === y.zaman) return;
     await ykGunlukHesapla();
     if (no === ykKartNo) ciz();
-  } catch(err){ if (no === ykKartNo) kart.innerHTML = bas + `<div class="yok">Bilgi okunamadı: ${ykEsc(err.message)}</div>`; }
+  } catch(err){ if (no === ykKartNo) yaz('', '', `Bilgi okunamadı: ${ykEsc(err.message)}`); }
 }
 let ykSonGirilenGun = '';
 function ykGunlukSayfasi(){

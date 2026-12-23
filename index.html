@@ -158,6 +158,12 @@
 
   /* ===== Yoklama ===== */
   .nav-grup{ font-size:10.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--sb-dim2); padding:14px 12px 6px; border-top:1px solid var(--sb-line); margin-top:10px; }
+  .yk-ust{ display:flex; flex-wrap:wrap; gap:16px 24px; align-items:flex-start; }
+  .yk-ust-sol{ flex:1 1 620px; min-width:0; }
+  .yk-bugun{ flex:0 1 380px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); padding:12px 16px; font-size:13px; line-height:1.7; }
+  .yk-bugun .bas{ font-weight:700; margin-bottom:4px; }
+  .yk-bugun .var{ color:var(--ok); font-weight:700; } .yk-bugun .yok{ color:var(--dim); }
+  .yk-bugun .eski{ color:var(--accent); margin-top:4px; }
   .yk-yan{ display:flex; flex-direction:column; gap:18px; }
   .yk-yan > div:first-child table.prev{ width:auto; min-width:520px; }
   #ykSebepTablo td.yaz{ width:20%; }
@@ -499,7 +505,8 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
       <div id="yk-gunluk" class="yk-alt">
         <div class="page-title">Günlük Yoklama</div>
         <div class="page-sub">Tegsoft'tan aldığın <b>Detaylı Durum</b> dosyasını yükle. Vardiya <b>Haftalık Plan</b>'dan, rapor/izin bilgisi Drive'daki <b>VARDİYA</b> tablosundan ve buradan elle girdiğin sebeplerden, kişiler <b>Personel Listesi</b>'nden gelir.</div>
-        <div class="card">
+        <div class="card yk-ust">
+          <div class="yk-ust-sol">
           <div class="row">
             <label class="btn primary" style="cursor:pointer;">📂 Detaylı Durum Dosyası Seç<input type="file" id="ykLoginDosya" accept=".xlsx,.xls" style="display:none;"></label>
             <span id="ykLoginBilgi" class="hint" style="margin:0;"></span>
@@ -520,6 +527,8 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           </div>
           <div id="ykGunlukDurum" class="status"></div>
           <div id="ykAralikDurum" class="status"></div>
+          </div>
+          <div class="yk-bugun" id="ykBugunKart" aria-live="polite"></div>
         </div>
         <div class="card">
           <h2 id="ykCmsBaslik" style="margin:0;cursor:pointer;user-select:none;display:flex;align-items:center;gap:8px;" title="Aç / kapat">
@@ -5662,7 +5671,7 @@ function ykGirisAyristir(rows, tarih){
 // Günlük Veri'ye yüklenen (günü tamamlanmış) Detaylı Durum'un girişleri Yoklama GİRİŞ'e eklenir:
 // o gün kaydı olmayan kişiler eklenir, var olanların ilk giriş saatine dokunulmaz. → eklenen kişi adları
 async function ykGirisTamamla(tarih, giris){
-  const [rows] = await ykOku([`'${YK_TAB.giris}'!A1:F200000`]);
+  const [rows] = await ykOku([`'${YK_TAB.giris}'!A1:G200000`]);
   const mevcut = new Map();
   (rows || []).slice(1).forEach(r => { if (r && ykTarih(r[0]) === tarih && r[1]) mevcut.set(ykAd(r[1]), r); });
   if (!mevcut.size) return [];   // o gün Yoklama'ya hiç yüklenmemiş: Yoklama'nın kendi günü değil, dokunulmaz
@@ -5671,9 +5680,9 @@ async function ykGirisTamamla(tarih, giris){
     if (!g.ilk) return;
     const r = mevcut.get(ad);
     if (r && ykSaat(r[2])) return;
-    mevcut.set(ad, [tarih, ad, g.ilk, g.tarihsiz ? 'EVET' : '', g.gece || '', zaman]); eklenen.push(ad);
+    mevcut.set(ad, [tarih, ad, g.ilk, g.tarihsiz ? 'EVET' : '', g.gece || '', zaman, ykKaydeden()]); eklenen.push(ad);
   });
-  if (eklenen.length) await ykGunSatirlariniYaz(YK_TAB.giris, tarih, [...mevcut.values()].map(r => [tarih, r[1], r[2] || '', r[3] || '', r[4] || '', r[5] || '']), 6);
+  if (eklenen.length) await ykGunSatirlariniYaz(YK_TAB.giris, tarih, [...mevcut.values()].map(r => [tarih, r[1], r[2] || '', r[3] || '', r[4] || '', r[5] || '', r[6] || '']), 7);
   return eklenen;
 }
 // GÜNLÜK VERİ ARŞİVİ'nden günlerin girişleri → Map(tarih → Map(sicil → giriş saati)). Gelmedi=EVET ve boş Login Time alınmaz.
@@ -5732,9 +5741,33 @@ function ykGirisArsivle(giris, ayar, arsivGun, driveGun, manuel){
 }
 async function ykGirisKaydet(tarih, giris){
   const zaman = new Date().toLocaleString('tr-TR');
-  const yeni = [...giris.entries()].map(([ad, g]) => [tarih, ad, g.ilk || '', g.tarihsiz ? 'EVET' : '', g.gece || '', zaman]);
-  await ykGunSatirlariniYaz(YK_TAB.giris, tarih, yeni, 6);
-  return yeni.length;
+  const yeni = [...giris.entries()].map(([ad, g]) => [tarih, ad, g.ilk || '', g.tarihsiz ? 'EVET' : '', g.gece || '', zaman, ykKaydeden()]);
+  await ykGunSatirlariniYaz(YK_TAB.giris, tarih, yeni, 7);
+  await ykBaslikYaz(YK_TAB.giris, YK_GIRIS_BASLIK);
+  return zaman;
+}
+const YK_GIRIS_BASLIK = ['Tarih', 'Tegsoft Adı', 'İlk Giriş', 'Tarihsiz Satır', 'Gece Girişi', 'Yükleme Zamanı', 'Yükleyen'];
+// GİRİŞ sekmesinde bir günün yüklemesi → { zaman, kim, kisi } ya da null. Sonradan tek tek eklenen girişlerin (Günlük Veri)
+// zamanı farklıdır; günün yüklemesi en çok satırda geçen zamandır.
+// adlar verilirse kisi yalnız o adlardan sayılır (dosyada diğer lokasyonların personeli de olabilir).
+function ykGirisYukleme(rows, tarih, adlar){
+  const say = new Map(); let kisi = 0;
+  (rows || []).slice(1).forEach(r => {
+    if (!r || ykTarih(r[0]) !== tarih || !r[1]) return;
+    if (ykSaat(r[2]) && (!adlar || adlar.has(ykAd(r[1])))) kisi++;
+    const z = String(r[5] || ''), x = say.get(z) || { n: 0, kim: '' };
+    x.n++; x.kim = x.kim || String(r[6] || '').trim(); say.set(z, x);
+  });
+  if (!say.size) return null;
+  const [zaman, x] = [...say.entries()].sort((a, b) => b[1].n - a[1].n)[0];
+  return { zaman, kim: x.kim, kisi };
+}
+// Hafızadaki dosya bu günün mü ve hâlâ güncel mi? Bu dosyadan sonra başkası aynı günü yeniden yüklediyse tablo esas alınır.
+function ykDosyaGirisleri(rows, tarih){
+  if (!ykLogin || ykLogin.anaTarih !== tarih) return null;
+  const y = ykGirisYukleme(rows, tarih);
+  if (ykLogin.zaman && y && y.zaman !== ykLogin.zaman) return null;
+  return ykLogin.girisler.get(tarih);
 }
 // GEÇ GİRİŞ: o gün kaydedilmiş durumlar → Map(sicil→durum)
 function ykGecDurumAyristir(rows, tarih){
@@ -5768,8 +5801,7 @@ function ykSayfaAc(id){
   if (id === 'rokat') katSayfasi();
   if (id === 'roex') exSayfasi();
   if (id === 'gv'){ gvDosyaBilgiCiz(); if (!document.getElementById('gvTarih').value) document.getElementById('gvTarih').value = ykTarihToIso(ykTarihEkle(ykTarih(new Date()), -1)); gvSonuGetir(); }
-  if (id === 'gunluk' && !document.getElementById('ykTarih').value) document.getElementById('ykTarih').value = ykTarihToIso(ykTarih(new Date()));
-  if (id === 'gunluk') ykSlSeciciler();
+  if (id === 'gunluk') ykGunlukSayfasi();
 }
 function ykDurum(id, msg, tur){ const el = id && document.getElementById(id); if (!el) return; el.textContent = msg || ''; el.className = 'status' + (tur ? ' ' + tur : ''); }
 function ykEsc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
@@ -5787,6 +5819,7 @@ let ykElleGiris = new Map();        // sicil → elle girilen giriş saati (00:0
 document.getElementById('ykLoginDosya').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   ykDurum('ykGunlukDurum', 'Dosya okunuyor…');
+  ykHesapNo++;   // sürmekte olan (kendiliğinden açılan) hesaplama bu dosyanın önüne geçmesin
   try {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(await f.arrayBuffer());
@@ -5805,28 +5838,32 @@ document.getElementById('ykLoginDosya').addEventListener('change', async e => {
     let bilgi = `${f.name} · ${enCok ? enCok[0] : '?'} · ${kisi} kişi giriş yapmış`;
     // Girişler tabloya da yazılır: aynı gün için dosyayı yeniden seçmek gerekmez.
     if (enCok){
-      try { await ykGirisKaydet(enCok[0], ykLogin.girisler.get(enCok[0])); bilgi += ' · tabloya kaydedildi ✓'; }
+      try { ykLogin.zaman = await ykGirisKaydet(enCok[0], ykLogin.girisler.get(enCok[0])); bilgi += ' · tabloya kaydedildi ✓'; }
       catch(err){ bilgi += ` · tabloya kaydedilemedi (${err.message})`; }
     }
     document.getElementById('ykLoginBilgi').textContent = bilgi;
     ykDurum('ykGunlukDurum', '');
     await ykGunlukHesapla();
+    await ykBugunKart(false);
   } catch(err){ ykDurum('ykGunlukDurum', '✗ ' + err.message, 'err'); }
   e.target.value = '';
 });
-document.getElementById('ykHesaplaBtn').addEventListener('click', ykGunlukHesapla);
+document.getElementById('ykHesaplaBtn').addEventListener('click', async () => { await ykGunlukHesapla(); await ykBugunKart(false); });
 
+let ykHesapNo = 0;   // son başlatılan hesaplama; eskisi geç biterse ekrana yazmaz
 async function ykGunlukHesapla(){
   const tarih = ykIsoToTarih(document.getElementById('ykTarih').value);
   if (!tarih){ ykDurum('ykGunlukDurum', 'Tarih seç.', 'err'); return; }
+  const no = ++ykHesapNo;
   ykDurum('ykGunlukDurum', 'Personel, plan ve VARDİYA okunuyor…');
   ykDurum('ykGeceDurum', '');
   try {
     const [ayar, plan, driveGun, [manRows, gecRows, girRows]] = await Promise.all([ykAyarYukle(), ykPlanlariOku(), ykDriveGun(tarih),
-      ykOku([`'${YK_TAB.manuel}'!A1:F100000`, `'${YK_TAB.gec}'!A1:K100000`, `'${YK_TAB.giris}'!A1:F200000`])]);
+      ykOku([`'${YK_TAB.manuel}'!A1:F100000`, `'${YK_TAB.gec}'!A1:K100000`, `'${YK_TAB.giris}'!A1:G200000`])]);
+    if (no !== ykHesapNo) return;
     // Girişler: seçilen gün yüklenen dosyanın kendi günüyse dosyadan, değilse GİRİŞ sekmesinden.
     // (Dosyada önceki günün gece oturumları gibi başka günlere ait birkaç satır olabilir; onlarla başka gün hesaplanmaz.)
-    const dosyadan = ykLogin && ykLogin.anaTarih === tarih ? ykLogin.girisler.get(tarih) : null;
+    const dosyadan = ykDosyaGirisleri(girRows, tarih);
     const tablodan = ykGirisAyristir(girRows, tarih);
     // Gün okları için giriş kaydı olan günler (GİRİŞ sekmesi + yüklü dosyanın günü)
     ykGirisGunleri = [...new Set((girRows || []).slice(1).map(r => r && ykTarih(r[0])).filter(Boolean).concat(ykLogin && ykLogin.anaTarih ? [ykLogin.anaTarih] : []))].sort((a, b) => ykSira(a) - ykSira(b));
@@ -5834,6 +5871,8 @@ async function ykGunlukHesapla(){
     const girisHam = dosyaVar ? dosyadan : tablodan;
     // Gün içinde girenler: Günlük Veri arşivinden (Sicil ile) tamamlanır
     const arsivTum = await ykArsivGirisler([tarih]);
+    const elleGiris = await ykElleGirisOku(tarih);
+    if (no !== ykHesapNo) return;
     const arsivle = ykGirisArsivle(girisHam, ayar, arsivTum.get(tarih), driveGun, ykManuelAyristir(manRows, tarih));
     const giris = arsivle.giris;
     if (![...giris.values()].some(g => g.ilk)){
@@ -5854,14 +5893,59 @@ async function ykGunlukHesapla(){
     }
     ykDurum('ykGunlukDurum', '');
     ykManuel = ykManuelAyristir(manRows, tarih); ykManuelDegisen = new Set();
-    ykGecDurumlari = ykGecDurumAyristir(gecRows, tarih);
-    ykElleGiris = await ykElleGirisOku(tarih);
+    ykGecDurumlari = ykGecDurumAyristir(gecRows, tarih); ykDurum('ykGecDurum', '');
+    ykElleGiris = elleGiris;
     ykSebepEk = new Set();
     if (arsivle.eklenen.length) planUyari.push(`Gün içinde giren ${arsivle.eklenen.length} kişinin girişi Günlük Veri arşivinden alındı: ${arsivle.eklenen.join(', ')}.`);
-    ykGirdi = { ayar, tarih, planGun, driveGun, giris, planUyari, staff: arsivTum.staff.get(tarih) || new Map() };
+    ykGirdi = { ayar, tarih, planGun, driveGun, giris, planUyari, staff: arsivTum.staff.get(tarih) || new Map(), yukleme: (ykGirisYukleme(girRows, tarih) || {}).zaman || '' };
     document.getElementById('ykModSec').value = '';   // her yeni hazırlamada Normal hesaplama
     ykYenidenHesapla();
-  } catch(err){ ykDurum('ykGunlukDurum', '✗ ' + err.message, 'err'); }
+  } catch(err){ if (no === ykHesapNo) ykDurum('ykGunlukDurum', '✗ ' + err.message, 'err'); }
+}
+// ---------- Bugünün Yoklaması kartı (23.12.2026) ----------
+// Dosyayı kim, saat kaçta yükledi; yoklama kaydedildi mi. ac=true (sayfaya girişte): yüklenmişse yoklama kendiliğinden açılır.
+function ykKaydedilmemisVar(){
+  return ykManuelDegisen.size > 0 || document.getElementById('ykGecDurum').textContent === 'Kaydedilmedi' ||
+    [...document.querySelectorAll('#ykGeceTablo [data-ykgece]')].some(el => el.value !== el.defaultValue);
+}
+let ykKartNo = 0;
+async function ykBugunKart(ac){
+  const kart = document.getElementById('ykBugunKart'), bugun = ykTarih(new Date()), no = ++ykKartNo, hesapNo = ykHesapNo;
+  const bas = `<div class="bas">Bugünün Yoklaması · ${bugun}</div>`;
+  if (!kart.innerHTML) kart.innerHTML = bas + '<div class="yok">Okunuyor…</div>';
+  const saat = z => { const m = String(z).match(/(\d{1,2}:\d{2})(?::\d{2})?\s*$/); return m ? m[1] : String(z); };
+  try {
+    const [ayar, [gir, kT, kZ]] = await Promise.all([ykAyarYukle(), ykOku([`'${YK_TAB.giris}'!A1:G200000`, `'${YK_TAB.kayit}'!A1:A200000`, `'${YK_TAB.kayit}'!I1:J200000`])]);
+    if (no !== ykKartNo) return;
+    const adlar = new Set(ayar.personel.map(p => ykAd(p.tegsoft)).concat([...ayar.adTasi.keys()]));
+    const y = ykGirisYukleme(gir, bugun, adlar);
+    let k = null;
+    kT.forEach((r, i) => { if (i && r && ykTarih(r[0]) === bugun) k = kZ[i] || []; });
+    const kim = ad => ad ? ' · ' + ykEsc(ad) : '';
+    const ciz = () => {
+      const eski = y && ykSonuc && ykSonuc.tarih === bugun && ykGirdi.yukleme !== y.zaman;
+      kart.innerHTML = bas +
+        (y ? `<div><span class="var">✓</span> Dosya yüklendi: <b>${ykEsc(saat(y.zaman))}</b>${kim(y.kim)} · ${y.kisi} kişi giriş yapmış</div>` : '<div class="yok">Bugünün dosyası henüz yüklenmedi</div>') +
+        (k ? `<div><span class="var">✓</span> Yoklama kaydedildi: <b>${ykEsc(saat(k[0] || ''))}</b>${kim(k[1])}</div>` : y ? '<div class="yok">Henüz kaydedilmedi</div>' : '') +
+        (eski ? '<div class="eski">Ekrandaki yoklama bu yüklemeden önceki girişlerle hazırlandı. Yenilemek için "Yoklamayı Hazırla"ya bas.</div>' : '');
+    };
+    ciz();
+    // Ekranda başka gün seçiliyse, kaydedilmemiş değişiklik varsa ya da bu arada bir hesaplama başladıysa dokunulmaz
+    if (!ac || !y || hesapNo !== ykHesapNo || ykKaydedilmemisVar()) return;
+    if (ykIsoToTarih(document.getElementById('ykTarih').value) !== bugun) return;
+    if (ykSonuc && ykSonuc.tarih === bugun && ykGirdi.yukleme === y.zaman) return;
+    await ykGunlukHesapla();
+    if (no === ykKartNo) ciz();
+  } catch(err){ if (no === ykKartNo) kart.innerHTML = bas + `<div class="yok">Bilgi okunamadı: ${ykEsc(err.message)}</div>`; }
+}
+let ykSonGirilenGun = '';
+function ykGunlukSayfasi(){
+  const bugun = ykTarih(new Date()), el = document.getElementById('ykTarih');
+  // Günün ilk girişinde tarih bugüne gelir (panel geceden açık kaldıysa dünkü tarihte kalmasın)
+  if (!el.value || (ykSonGirilenGun !== bugun && !ykKaydedilmemisVar())) el.value = ykTarihToIso(bugun);
+  ykSonGirilenGun = bugun;
+  ykSlSeciciler();
+  ykBugunKart(true);
 }
 // Sonuç başlığındaki gün seçici ve oklar: seçilen gün hemen hazırlanır; oklar giriş kaydı olmayan günleri atlar
 let ykGirisGunleri = [];
@@ -6194,6 +6278,7 @@ document.getElementById('ykKaydetBtn').addEventListener('click', async () => {
     const sy = ykSonuc.sebepsiz.length;
     ykDurum('ykKayitDurum', `✓ ${ykSonuc.tarih} yoklaması kaydedildi (${yeni.length} kişi, ${nMan} elle sebep, ${nGec} geç giriş)${eskiVardi ? '; aynı günün eski kaydının yerine yazıldı' : ''}.` +
       (sy ? ` ${sy} kişinin sebebi hâlâ girilmemiş.` : ''), sy ? 'warn' : 'ok');
+    ykBugunKart(false);
   } catch(err){ ykDurum('ykKayitDurum', '✗ ' + err.message, 'err'); }
   btn.disabled = false;
 });
@@ -6444,7 +6529,7 @@ async function ykAralikHesapla(bas, son, durumId){
   ykDurum(durumId, 'Personel, plan ve kayıtlar okunuyor…');
   const adlar = await getSheetTabNames(YOKLAMA_SHEET_ID);
   const [ayar, plan, [manRows, girRows]] = await Promise.all([ykAyarYukle(), ykPlanlariOku(),
-    ykOku([`'${YK_TAB.manuel}'!A1:F100000`, `'${YK_TAB.giris}'!A1:F200000`])]);
+    ykOku([`'${YK_TAB.manuel}'!A1:F100000`, `'${YK_TAB.giris}'!A1:G200000`])]);
   const elleRows = adlar.includes(YK_TAB.elleGiris) ? (await ykOku([`'${YK_TAB.elleGiris}'!A1:F100000`]))[0] : [];
   const elleGun = t => { const out = new Map(); (elleRows || []).slice(1).forEach(r => { if (!r || ykTarih(r[0]) !== t) return; const sc = String(r[1] || '').trim(), saat = ykSaat(r[3]); if (sc && saat) out.set(sc, saat); }); return out; };
   const onbellek = {}, gunler = [], atlanan = [], sebepsiz = [];
@@ -6452,7 +6537,7 @@ async function ykAralikHesapla(bas, son, durumId){
   const arsiv = await ykArsivGirisler(tarihler);
   for (const t of tarihler){
     ykDurum(durumId, `${t} hesaplanıyor… (${gunler.length} gün hazır)`);
-    const dosyadan = ykLogin && ykLogin.anaTarih === t ? ykLogin.girisler.get(t) : null;
+    const dosyadan = ykDosyaGirisleri(girRows, t);
     const dosyaVar = dosyadan && [...dosyadan.values()].some(g => g.ilk);
     const girisHam = dosyaVar ? dosyadan : ykGirisAyristir(girRows, t);
     if (![...girisHam.values()].some(g => g.ilk)){ atlanan.push(t); continue; }

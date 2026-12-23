@@ -8337,10 +8337,18 @@ async function gvArsivYazKilitli(gunler, kaynak){
     }
     const sid = sekmeler.get(yil);
     const basOku = await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${yil}'!1:1`)}`));
-    let bas = (basOku.values && basOku.values[0]) || [];
+    let bas = (basOku.values && basOku.values[0]) || [], basYeni = false;
+    // Yeni yılın sekmesi önceki yılın sütun sırasıyla açılır: arşivi sütun sırasına göre okuyan programlar (Lokasyon Raporları) var
+    if (!bas.length){
+      const onceki = [...sekmeler.keys()].filter(a => /^\d{4}$/.test(a) && +a < +yil).sort().pop();
+      if (onceki){
+        const o = await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${onceki}'!1:1`)}`));
+        bas = ((o.values && o.values[0]) || []).slice(); basYeni = bas.length > 0;
+      }
+    }
     const gerekli = GV_ARSIV_SABIT.concat(gvArsivVeriSut());
     const eksik = gerekli.filter(h => !bas.includes(h));
-    if (eksik.length){
+    if (eksik.length || basYeni){
       bas = bas.concat(eksik);
       // Sekmede yeterli sütun yoksa önce sütun eklenir (yeni yıl sekmesi 26 sütunla açılır)
       const m = await authFetch(gvArsivUrl('?fields=sheets.properties(sheetId,gridProperties.columnCount)'));

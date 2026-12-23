@@ -777,8 +777,8 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
       <!-- ===== GÜNLÜK VERİ HAZIRLAMA (13.11.2026) — sütunlar YOKLAMA > "GÜNLÜK VERİ SÜTUNLAR" sekmesinden ===== -->
       <div id="yk-gv" class="yk-alt" style="display:none;">
         <div class="page-title">Günlük Veri Hazırlama</div>
-        <div class="page-sub">Tegsoft'tan önceki günün <b>Durum Raporu</b>, <b>Müşteri Temsilcisi Bazında</b> ve <b>Detaylı Durum</b> raporlarını yükle (üçünü birlikte seçebilirsin; hangisinin hangisi olduğu başlıklarından anlaşılır). Sütunlar başlık adıyla bulunur; rapor daha geniş gelse de kayma olmaz. Kişiler <b>Personel Listesi</b>'nden Sicil ile eşleşir; hangi sütunun nereden geleceği <b>Günlük Veri Ayarları</b>'ndan yönetilir.</div>
-        <div class="card">
+        <div class="card yk-ust">
+          <div class="yk-ust-sol">
           <div class="row">
             <label class="btn primary" style="cursor:pointer;">📂 Raporları Seç<input type="file" id="gvDosyaSec" accept=".xlsx" multiple style="display:none;"></label>
             <label title="Tek gün için ikisine aynı tarihi seç; aralıkta her gün ayrı hesaplanır">Tarih: <input type="date" id="gvTarih"> – <input type="date" id="gvTarih2"></label>
@@ -790,6 +790,8 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           </div>
           <div id="gvDosyalar" class="gv-dosyalar"></div>
           <div id="gvDurum" class="status"></div>
+          </div>
+          <div class="yk-bugun" id="gvDunKart" aria-live="polite"></div>
         </div>
         <div id="gvSonuc" style="display:none;">
           <div class="card">
@@ -5803,7 +5805,7 @@ function ykSayfaAc(id){
   if (id === 'roayar') roAyarSayfasi();
   if (id === 'rokat') katSayfasi();
   if (id === 'roex') exSayfasi();
-  if (id === 'gv'){ gvDosyaBilgiCiz(); if (!document.getElementById('gvTarih').value) document.getElementById('gvTarih').value = ykTarihToIso(ykTarihEkle(ykTarih(new Date()), -1)); gvSonuGetir(); }
+  if (id === 'gv'){ gvDosyaBilgiCiz(); if (!document.getElementById('gvTarih').value) document.getElementById('gvTarih').value = ykTarihToIso(ykTarihEkle(ykTarih(new Date()), -1)); gvDunKart(); gvSonuGetir(); }
   if (id === 'gunluk') ykGunlukSayfasi();
 }
 function ykDurum(id, msg, tur){ const el = id && document.getElementById(id); if (!el) return; el.textContent = msg || ''; el.className = 'status' + (tur ? ' ' + tur : ''); }
@@ -5911,15 +5913,17 @@ function ykKaydedilmemisVar(){
   return ykManuelDegisen.size > 0 || document.getElementById('ykGecDurum').textContent === 'Kaydedilmedi' ||
     [...document.querySelectorAll('#ykGeceTablo [data-ykgece]')].some(el => el.value !== el.defaultValue);
 }
+// Renkli durum kartı (Günlük Yoklama ve Günlük Veri Hazırlama ortak)
+function ykKartYaz(kart, baslik, renk, durum, ic){
+  kart.className = 'yk-bugun' + (renk ? ' ' + renk : '');
+  kart.innerHTML = `<div class="bas"><span>${baslik}</span><span>${durum}</span></div><div class="ic">${ic}</div>`;
+}
+const ykKartSatir = (im, t) => `<div><span class="im">${im}</span>${t}</div>`;
 let ykKartNo = 0;
 async function ykBugunKart(ac){
   const kart = document.getElementById('ykBugunKart'), bugun = ykTarih(new Date()), no = ++ykKartNo, hesapNo = ykHesapNo;
   // renk: yesil = yüklendi ve kaydedildi, sari = kaydedilmedi (ya da kayıttan sonra yeni dosya yüklendi), kirmizi = yüklenmedi
-  const yaz = (renk, durum, ic) => {
-    kart.className = 'yk-bugun' + (renk ? ' ' + renk : '');
-    kart.innerHTML = `<div class="bas"><span>Bugünün Yoklaması · ${bugun}</span><span>${durum}</span></div><div class="ic">${ic}</div>`;
-  };
-  const satir = (im, t) => `<div><span class="im">${im}</span>${t}</div>`;
+  const yaz = (renk, durum, ic) => ykKartYaz(kart, `Bugünün Yoklaması · ${bugun}`, renk, durum, ic), satir = ykKartSatir;
   if (!kart.innerHTML) yaz('', '', 'Okunuyor…');
   const saat = z => { const m = String(z).match(/(\d{1,2}:\d{2})(?::\d{2})?\s*$/); return m ? m[1] : String(z); };
   try {
@@ -8268,7 +8272,7 @@ async function gvSekmeHazir(ad){
 }
 // ---------- Günlük Veri Arşivi (ayrı Sheets dosyası, yıl başına bir sekme) ----------
 // Her hazırlanan gün yazılır; aynı gün yeniden yazılırsa eski satırları silinir. Takım lideri tutulmaz (değişir; açarken güncel listeden).
-const GV_ARSIV_SABIT = ['Tarih', 'Sicil', 'Ad Soyad', 'Tegsoft Adı', 'Rapor Grubu', 'Gelmedi', 'Sebep', 'Sistem Dışı', 'Son Çıkış', 'Vardiya', 'Kaynak', 'Kayıt Zamanı'];
+const GV_ARSIV_SABIT = ['Tarih', 'Sicil', 'Ad Soyad', 'Tegsoft Adı', 'Rapor Grubu', 'Gelmedi', 'Sebep', 'Sistem Dışı', 'Son Çıkış', 'Vardiya', 'Kaynak', 'Kayıt Zamanı', 'Kaydeden'];
 const gvArsivVeriSut = () => gvSutunlar.filter(x => !['TARİH', 'PERSONEL LİSTESİ', 'SEBEP'].includes(ykAnahtar(x.kaynak))).map(x => x.baslik);
 const gvArsivUrl = yol => `https://sheets.googleapis.com/v4/spreadsheets/${gvStil.arsivId}${yol}`;
 async function gvArsivSekmeler(){
@@ -8338,6 +8342,11 @@ async function gvArsivYazKilitli(gunler, kaynak){
     const eksik = gerekli.filter(h => !bas.includes(h));
     if (eksik.length){
       bas = bas.concat(eksik);
+      // Sekmede yeterli sütun yoksa önce sütun eklenir (yeni yıl sekmesi 26 sütunla açılır)
+      const m = await authFetch(gvArsivUrl('?fields=sheets.properties(sheetId,gridProperties.columnCount)'));
+      const sh = (m.sheets || []).find(x => x.properties.sheetId === sid), var_ = sh ? sh.properties.gridProperties.columnCount : bas.length;
+      if (var_ < bas.length) await authFetch(gvArsivUrl(':batchUpdate'), { method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ requests: [{ appendDimension: { sheetId: sid, dimension: 'COLUMNS', length: bas.length - var_ } }] }) });
       await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${yil}'!A1`)}?valueInputOption=RAW`), { method:'PUT', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ values: [bas] }) });
     }
     // aynı günlerin eski satırlarını sil: A sütunu silmeden hemen önce okunur (kilit altında), satırlar tarihe göre bulunur
@@ -8364,7 +8373,7 @@ async function gvArsivYazKilitli(gunler, kaynak){
       const koy = (h, v) => { const i = ix(h); if (i >= 0) r[i] = v == null ? '' : v; };
       koy('Tarih', g.tarih); koy('Sicil', k.sicil); koy('Ad Soyad', k.ad); koy('Tegsoft Adı', k.tegsoft); koy('Rapor Grubu', k.grup);
       koy('Gelmedi', k.yok ? 'EVET' : ''); koy('Sebep', k.yok ? (k.sebep || '') : '');
-      koy('Sistem Dışı', (k.sistemDisi || []).length ? JSON.stringify(k.sistemDisi) : ''); koy('Son Çıkış', k.yok ? '' : (k.sonCikis || '')); koy('Vardiya', k.vardiya || ''); koy('Kaynak', kaynak || 'Panel'); koy('Kayıt Zamanı', zaman);
+      koy('Sistem Dışı', (k.sistemDisi || []).length ? JSON.stringify(k.sistemDisi) : ''); koy('Son Çıkış', k.yok ? '' : (k.sonCikis || '')); koy('Vardiya', k.vardiya || ''); koy('Kaynak', kaynak || 'Panel'); koy('Kayıt Zamanı', zaman); koy('Kaydeden', ykKaydeden());
       gvArsivVeriSut().forEach(h => koy(h, k.degerler[h]));
       satirlar.push(r);
     }));
@@ -8497,6 +8506,40 @@ async function gvSonOku(){
   const uyariGun = t => uyariSatir.filter(u => !/^\[\d{2}\.\d{2}\.\d{4}\]/.test(u) || u.startsWith(`[${t}]`)).map(u => u.replace(/^\[\d{2}\.\d{2}\.\d{4}\]\s*/, ''));
   return { gunler: [...gunler.entries()].sort((a, b) => ykSira(a[0]) - ykSira(b[0])).map(([tarih, kisiler]) => ({ tarih, kisiler, uyarilar: uyariGun(tarih) })),
            kaydeden: (rows[1] && rows[1][1]) || '' };
+}
+// ---------- Dünün verisi kartı (23.12.2026): dünün günlük verisi hazırlandı mı, saat kaçta, kim ----------
+let gvKartNo = 0;
+async function gvDunKart(){
+  const kart = document.getElementById('gvDunKart'), dun = ykTarihEkle(ykTarih(new Date()), -1), no = ++gvKartNo;
+  const yaz = (renk, durum, ic) => { if (no === gvKartNo) ykKartYaz(kart, `Günlük Veri · ${dun}`, renk, durum, ic); };
+  if (!kart.innerHTML) yaz('', '', 'Okunuyor…');
+  try {
+    const [[son], sekmeler] = await Promise.all([
+      ykOku([`'${GV_SON_TAB}'!A1:B2`]).catch(() => [[]]),
+      gvArsivSekmeler()]);
+    const yil = dun.slice(6);
+    let zaman = '', kim = '', arsivde = false;
+    if (sekmeler.has(yil)){
+      const tarihler = ((await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${yil}'!A1:A200000`)}`))).values || []);
+      let n = -1; for (let i = tarihler.length - 1; i > 0; i--) if (ykTarih(String((tarihler[i] && tarihler[i][0]) || '')) === dun){ n = i + 1; break; }
+      if (n > 0){
+        arsivde = true;
+        const oku = async k => ((await authFetch(gvArsivUrl(`/values/${encodeURIComponent(`'${yil}'!${k}:${k}`)}`))).values || [[]])[0] || [];
+        const [bas, r] = await Promise.all([oku(1), oku(n)]);
+        zaman = String(r[bas.indexOf('Kayıt Zamanı')] || ''); kim = String(r[bas.indexOf('Kaydeden')] || '').trim();
+      }
+    }
+    // Son hazırlanan veri dünü kapsıyorsa: arşivde ad yoksa ad buradan, arşive yazılamadıysa uyarı
+    const [b1, b2] = String((son && son[0] && son[0][1]) || '').split('–').map(x => ykTarih(x.trim()));
+    const m = String((son && son[1] && son[1][1]) || '').match(/^(.*) · (\d{2}\.\d{2}\.\d{4} \d{2}:\d{2})$/);
+    const sonDun = b1 && m && ykSira(dun) >= ykSira(b1) && ykSira(dun) <= ykSira(b2 || b1);
+    if (sonDun && !kim && (!arsivde || zaman === m[2])) kim = m[1].trim();
+    if (!arsivde && sonDun) zaman = m[2];
+    if (!arsivde && !sonDun){ yaz('kirmizi', 'Hazırlanmadı', ykKartSatir('✗', `${dun} verisi henüz hazırlanmadı`)); return; }
+    const bugun = ykTarih(new Date()), z = zaman.startsWith(bugun) ? zaman.slice(11) : zaman;   // bugün hazırlandıysa yalnız saat
+    yaz(arsivde ? 'yesil' : 'sari', arsivde ? 'Tamam' : 'Arşive yazılmadı',
+      ykKartSatir('✓', `Hazırlandı: <b>${ykEsc(z)}</b>${kim ? ' · ' + ykEsc(kim) : ''}`) + (arsivde ? '' : ykKartSatir('!', 'Arşive yazılamadı; veriyi yeniden hazırla')));
+  } catch(err){ yaz('', '', `Bilgi okunamadı: ${ykEsc(err.message)}`); }
 }
 async function gvSonuGetir(){
   if (gvSonuc) return;
@@ -8898,7 +8941,7 @@ async function gvHazirla(){
   const btn = document.getElementById('gvHazirlaBtn');
   gvHazirlaniyor = true; if (btn) btn.disabled = true;
   try { await gvHazirlaIc(); }
-  finally { gvHazirlaniyor = false; if (btn) btn.disabled = false; }
+  finally { gvHazirlaniyor = false; if (btn) btn.disabled = false; gvDunKart(); }
 }
 async function gvHazirlaIc(){
   const t1 = ykIsoToTarih(document.getElementById('gvTarih').value);

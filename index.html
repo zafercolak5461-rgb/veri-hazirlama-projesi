@@ -158,9 +158,9 @@
 
   /* ===== Yoklama ===== */
   .nav-grup{ font-size:10.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--sb-dim2); padding:14px 12px 6px; border-top:1px solid var(--sb-line); margin-top:10px; }
-  .yk-ust{ display:flex; flex-wrap:wrap; gap:16px 24px; align-items:flex-start; }
-  .yk-ust-sol{ flex:1 1 620px; min-width:0; }
-  .yk-bugun{ flex:0 1 420px; border:1.5px solid var(--line); border-radius:10px; overflow:hidden; background:var(--panel2); font-size:13px; line-height:1.7; }
+  .yk-ust{ display:flex; flex-wrap:nowrap; gap:24px; align-items:flex-start; }   /* kart her genişlikte sağ üstte kalır, alta inmez */
+  .yk-ust-sol{ flex:1 1 0; min-width:0; }
+  .yk-bugun{ flex:0 0 clamp(230px, 32%, 420px); box-sizing:border-box; border:1.5px solid var(--line); border-radius:10px; overflow:hidden; background:var(--panel2); font-size:13px; line-height:1.7; }
   .yk-bugun .bas{ display:flex; gap:8px; justify-content:space-between; font-weight:700; padding:7px 14px; background:#5E5E5E; color:#fff; }
   .yk-bugun .ic{ padding:9px 14px; }
   .yk-bugun .im{ display:inline-block; width:18px; font-weight:700; }

@@ -2987,7 +2987,18 @@ async function authFetch(url, options){
     token = await window.__panelYazmaIzni();
   }
   const headers = Object.assign({}, options.headers, { Authorization: 'Bearer ' + token });
-  const res = await fetch(url, Object.assign({}, options, { headers }));
+  // Google'ın "dakikada okuma" sınırı (429) ya da geçici sunucu hatasında kendiliğinden bekleyip yeniden dener — panel,
+  // Dashboard ve Lokasyon Raporları'ndakinin aynısı (24.12.2026): 2, 4, 8, 16, 20, 20 sn. Yazma isteklerinde yalnız 429'da
+  // (istek hiç işlenmemiştir); 5xx'te yazma tekrarlanmaz, çift kayıt olmasın.
+  const yazma = options.method && options.method.toUpperCase() !== 'GET';
+  let res;
+  for (let deneme = 1; ; deneme++){
+    res = await fetch(url, Object.assign({}, options, { headers }));
+    const tekrar = res.status === 429 || (!yazma && [500, 502, 503, 504].includes(res.status));
+    if (!tekrar || deneme >= 7) break;
+    const ra = parseFloat(res.headers.get('Retry-After'));
+    await new Promise(x => setTimeout(x, !isNaN(ra) && ra > 0 ? ra * 1000 : Math.min(2000 * Math.pow(2, deneme - 1), 20000)));
+  }
   if (!res.ok){
     const bodyText = await res.text();
     throw new Error(`Sheets API hatası (${res.status}): ${bodyText.slice(0, 300)}`);

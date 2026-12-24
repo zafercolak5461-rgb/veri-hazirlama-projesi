@@ -5727,22 +5727,36 @@ async function ykArsivGirisler(tarihler){
   }
   return out;
 }
-// Girişi olmayan personelin girişini arşivden (Sicil ile) ekler → { giris: yeni Map, eklenen: [ad] }
+// Girişleri Günlük Veri arşivinden (Sicil ile) tamamlar → { giris: yeni Map, eklenen: [ad], duzeltilen: [ad] }
+//  - Girişi olmayan personelin girişi arşivden eklenir (gün içinde girenler).
+//  - Bugünden önceki günlerde arşiv esastır (Staff gibi): GİRİŞ'teki saat arşivdekinden farklıysa arşivdeki alınır.
+//    Günlük Veri bir gün yeniden hazırlanınca arşiv baştan yazıldığı için düzeltme Yoklama'ya da kendiliğinden geçer.
+//    Arşivde girişi olmayan kişinin GİRİŞ'teki saati silinmez.
 // Drive VARDİYA'da o gün kodu (Yıllık İzin, Rapor, HT…) ya da elle sebebi olan kişiye arşivden giriş eklenmez: sebebi geçerli kalır
 // (ör. girip hattan çıkan, yıllık izin alan personel izinli sayılmaya devam eder).
-function ykGirisArsivle(giris, ayar, arsivGun, driveGun, manuel){
-  if (!arsivGun || !arsivGun.size) return { giris, eklenen: [] };
-  const out = new Map(giris), eklenen = [];
+function ykGirisArsivle(giris, ayar, arsivGun, driveGun, manuel, tarih){
+  if (!arsivGun || !arsivGun.size) return { giris, eklenen: [], duzeltilen: [] };
+  const out = new Map(giris), eklenen = [], duzeltilen = [];
+  const arsivEsas = !!tarih && ykSira(tarih) < ykSira(ykTarih(new Date()));
   ayar.personel.forEach(p => {
     const saat = arsivGun.get(p.sicil); if (!saat) return;
     const dv = String((driveGun && driveGun.get(p.sicil)) || '').trim();
     if ((dv && !ykVardiya(dv)) || (manuel && manuel.has(p.sicil))) return;
     const a = ykAd(p.tegsoft), g = out.get(a);
-    if (g && (g.ilk || g.gece === saat)) return;   // zaten var (00:00 vardiyasının önceki akşamki girişi de)
+    if (g && (g.ilk || g.gece === saat)){   // zaten var (00:00 vardiyasının önceki akşamki girişi de)
+      if (!arsivEsas) return;
+      // Arşivdeki saat Yoklama kurallarıyla (00:00 vardiyasında önceki gecenin girişi) hesaplanmış giriş saatidir;
+      // vardiya ne olursa olsun bu saat okunsun diye ilk ve gece birlikte yazılır.
+      if (g.ilk === saat && (!g.gece || g.gece === saat)) return;
+      const eski = ykGirisSaati(g, ykVardiya(dv) || '') || g.ilk || g.gece;
+      out.set(a, { ...g, ilk: saat, gece: saat, arsiv: true });
+      if (eski !== saat) duzeltilen.push(`${p.ad} (${eski || '—'} → ${saat})`);
+      return;
+    }
     // Yalnız önceki geceden süren oturumu olan (gece) kişide gece bilgisi korunur; 00:00 vardiyası onu kullanır
     out.set(a, { ilk: saat, tarihsiz: g ? g.tarihsiz : false, gece: (g && g.gece) || saat, arsiv: true }); eklenen.push(p.ad);
   });
-  return { giris: out, eklenen };
+  return { giris: out, eklenen, duzeltilen };
 }
 async function ykGirisKaydet(tarih, giris){
   const zaman = new Date().toLocaleString('tr-TR');
@@ -5878,7 +5892,7 @@ async function ykGunlukHesapla(){
     const arsivTum = await ykArsivGirisler([tarih]);
     const elleGiris = await ykElleGirisOku(tarih);
     if (no !== ykHesapNo) return;
-    const arsivle = ykGirisArsivle(girisHam, ayar, arsivTum.get(tarih), driveGun, ykManuelAyristir(manRows, tarih));
+    const arsivle = ykGirisArsivle(girisHam, ayar, arsivTum.get(tarih), driveGun, ykManuelAyristir(manRows, tarih), tarih);
     const giris = arsivle.giris;
     if (![...giris.values()].some(g => g.ilk)){
       ykDurum('ykGunlukDurum', `${tarih} için giriş bilgisi yok. Bu günün Detaylı Durum dosyasını seç.`, 'err'); return;
@@ -5902,6 +5916,7 @@ async function ykGunlukHesapla(){
     ykElleGiris = elleGiris;
     ykSebepEk = new Set();
     if (arsivle.eklenen.length) planUyari.push(`Gün içinde giren ${arsivle.eklenen.length} kişinin girişi Günlük Veri arşivinden alındı: ${arsivle.eklenen.join(', ')}.`);
+    if (arsivle.duzeltilen.length) planUyari.push(`${arsivle.duzeltilen.length} kişinin giriş saati Günlük Veri arşivindekiyle değiştirildi: ${arsivle.duzeltilen.join(', ')}.`);
     ykGirdi = { ayar, tarih, planGun, driveGun, giris, planUyari, staff: arsivTum.staff.get(tarih) || new Map(), yukleme: (ykGirisYukleme(girRows, tarih) || {}).zaman || '' };
     document.getElementById('ykModSec').value = '';   // her yeni hazırlamada Normal hesaplama
     ykYenidenHesapla();
@@ -6558,7 +6573,7 @@ async function ykAralikHesapla(bas, son, durumId){
     const girisHam = dosyaVar ? dosyadan : ykGirisAyristir(girRows, t);
     if (![...girisHam.values()].some(g => g.ilk)){ atlanan.push(t); continue; }
     const driveGun = await ykDriveGun(t, onbellek), manuel = ykManuelAyristir(manRows, t);
-    const arsivle = ykGirisArsivle(girisHam, ayar, arsiv.get(t), driveGun, manuel), giris = arsivle.giris;
+    const arsivle = ykGirisArsivle(girisHam, ayar, arsiv.get(t), driveGun, manuel, t), giris = arsivle.giris;
     let planGun = null; for (const [, w] of plan.planlar){ if (w.has(t)){ planGun = w.get(t); break; } }
     const sn = ykHesapla(ayar, t, planGun, driveGun, giris, manuel, elleGun(t));
     sn.staff = arsiv.staff.get(t) || new Map();

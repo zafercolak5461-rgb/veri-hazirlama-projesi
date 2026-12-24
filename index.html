@@ -11391,13 +11391,14 @@ function krSirala(liste, sira){
 }
 // Excel: her lokasyon ayrı sayfa. Başlık birleşik/ortalı, siyah ince kenarlık, kılavuz çizgisi kapalı, ilk sütun ve başlık sabit.
 // Köpük, ACHT, Köpük Oranı, Lokasyon Payı ve TOPLAM satırı formül (Osmaniye'de ACHT için Görüşme Süresi sütunu da yazılır).
-async function krExcelUret(modeller, sira){
+async function krExcelUret(modeller, sira, duz){
+  // duz (Hazır Raporlar, şablonlu): başlık satırı yok, 1. satır sütun başlıkları, hesaplar değer (şablon tabloyu kaydırdığı için formül bozulurdu)
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Zafer Çolak'; wb.lastModifiedBy = 'Zafer Çolak'; wb.created = new Date(); wb.modified = new Date();
   const ince = { style:'thin', color:{ argb:'FF000000' } }, kenar = { top:ince, left:ince, bottom:ince, right:ince };
   const harf = n => { let h = ''; while (n > 0){ const m = (n - 1) % 26; h = String.fromCharCode(65 + m) + h; n = Math.floor((n - 1) / 26); } return h; };
   modeller.forEach(M => {
-    const ws = wb.addWorksheet(String(M.lok).toLocaleUpperCase('tr-TR').slice(0, 31), { views: [{ state:'frozen', xSplit:1, ySplit:2, showGridLines:false }] });
+    const ws = wb.addWorksheet(String(M.lok).toLocaleUpperCase('tr-TR').slice(0, 31), { views: [{ state:'frozen', xSplit:1, ySplit: duz ? 1 : 2, showGridLines:false }] });
     const osm = M.cagriVar;
     // sütunlar: [başlık, tür] — tür: metin | sayi | ondalik | yuzde
     const kol = [['Personel', 'metin'], ['Sicil', 'metin']];
@@ -11406,14 +11407,17 @@ async function krExcelUret(modeller, sira){
     M.nedenler.forEach(n => kol.push([n, 'sayi']));
     const ix = ad => kol.findIndex(x => x[0] === ad) + 1, L = ad => harf(ix(ad));
     const nBas = kol.length - M.nedenler.length + 1, nSon = kol.length;
-    const liste = krSirala(M.satirlar, sira), ilk = 3, son = ilk + liste.length - 1, top = son + 1;
-    // 1. satır: başlık
+    const hs = duz ? 1 : 2, liste = krSirala(M.satirlar, sira), ilk = hs + 1, son = ilk + liste.length - 1, top = son + 1;
+    // 1. satır: başlık (düz çıktıda yok)
+    if (!duz){
     ws.getCell(1, 1).value = `${String(M.lok).toLocaleUpperCase('tr-TR')} PERSONEL KÖPÜK ${M.t1} - ${M.t2}`;
     ws.mergeCells(1, 1, 1, kol.length);
     ws.getCell(1, 1).font = { name:'Calibri', size:12, bold:true };
     ws.getCell(1, 1).alignment = { horizontal:'center', vertical:'middle' };
+    }
     // 2. satır: sütun başlıkları
-    kol.forEach(([b], i) => { const c = ws.getCell(2, i + 1); c.value = b; c.font = { name:'Calibri', size:11, bold:true }; c.alignment = { horizontal:'center', vertical:'middle', wrapText:true }; c.border = kenar; });
+    kol.forEach(([b], i) => { const c = ws.getCell(hs, i + 1); c.value = b; c.font = { name:'Calibri', size:11, bold:true }; c.alignment = { horizontal:'center', vertical:'middle', wrapText:true }; c.border = kenar; });
+    const F = (formul, deger) => duz ? (deger == null ? '' : deger) : { formula: formul };
     const nAralik = r => nBas <= nSon ? `${harf(nBas)}${r}:${harf(nSon)}${r}` : null;
     liste.forEach((k, i) => {
       const r = ilk + i, row = ws.getRow(r);
@@ -11423,11 +11427,11 @@ async function krExcelUret(modeller, sira){
         row.getCell(ix('Görev')).value = k.grup || '';
         row.getCell(ix('Çağrı')).value = k.cagri;
         row.getCell(ix('Görüşme Süresi (sn)')).value = k.sure;
-        row.getCell(ix('ACHT')).value = { formula: `IFERROR(${L('Görüşme Süresi (sn)')}${r}/${L('Çağrı')}${r},"")` };
-        row.getCell(ix('Köpük Oranı')).value = { formula: `IFERROR(${L('Köpük')}${r}/${L('Çağrı')}${r},"")` };
-      } else row.getCell(ix('Lokasyon Payı')).value = { formula: `IFERROR(${L('Köpük')}${r}/${L('Köpük')}$${top},"")` };
+        row.getCell(ix('ACHT')).value = F(`IFERROR(${L('Görüşme Süresi (sn)')}${r}/${L('Çağrı')}${r},"")`, k.acht);
+        row.getCell(ix('Köpük Oranı')).value = F(`IFERROR(${L('Köpük')}${r}/${L('Çağrı')}${r},"")`, k.oran);
+      } else row.getCell(ix('Lokasyon Payı')).value = F(`IFERROR(${L('Köpük')}${r}/${L('Köpük')}$${top},"")`, k.pay);
       M.nedenler.forEach((n, j) => { row.getCell(nBas + j).value = k.n[n] || 0; });
-      row.getCell(ix('Köpük')).value = nAralik(r) ? { formula: `SUM(${nAralik(r)})` } : 0;
+      row.getCell(ix('Köpük')).value = nAralik(r) ? F(`SUM(${nAralik(r)})`, k.kopuk) : 0;
     });
     // TOPLAM
     const tr = ws.getRow(top);
@@ -11435,10 +11439,10 @@ async function krExcelUret(modeller, sira){
     kol.forEach(([b, t], i) => {
       const c = i + 1, h = harf(c);
       if (t === 'metin') return;
-      if (b === 'ACHT') tr.getCell(c).value = { formula: `IFERROR(${L('Görüşme Süresi (sn)')}${top}/${L('Çağrı')}${top},"")` };
-      else if (b === 'Köpük Oranı') tr.getCell(c).value = { formula: `IFERROR(${L('Köpük')}${top}/${L('Çağrı')}${top},"")` };
-      else if (b === 'Lokasyon Payı') tr.getCell(c).value = { formula: `IFERROR(${L('Köpük')}${top}/${L('Köpük')}${top},"")` };
-      else tr.getCell(c).value = liste.length ? { formula: `SUM(${h}${ilk}:${h}${son})` } : 0;
+      if (b === 'ACHT') tr.getCell(c).value = F(`IFERROR(${L('Görüşme Süresi (sn)')}${top}/${L('Çağrı')}${top},"")`, M.top.acht);
+      else if (b === 'Köpük Oranı') tr.getCell(c).value = F(`IFERROR(${L('Köpük')}${top}/${L('Çağrı')}${top},"")`, M.top.oran);
+      else if (b === 'Lokasyon Payı') tr.getCell(c).value = F(`IFERROR(${L('Köpük')}${top}/${L('Köpük')}${top},"")`, M.top.pay);
+      else tr.getCell(c).value = liste.length ? F(`SUM(${h}${ilk}:${h}${son})`, b === 'Çağrı' ? M.top.cagri : b === 'Görüşme Süresi (sn)' ? M.top.sure : b === 'Köpük' ? M.top.kopuk : (M.top.n[b] || 0)) : 0;
     });
     // biçim
     for (let r = ilk; r <= top; r++){
@@ -11456,7 +11460,7 @@ async function krExcelUret(modeller, sira){
       let w = t === 'metin' ? Math.max(...liste.map(k => String(i === 0 ? k.ad : i === 1 ? k.sicil : k.grup || '').length), b.length) : Math.max(b.length > 14 ? 12 : b.length, 9);
       ws.getColumn(i + 1).width = Math.min(45, w + 3);
     });
-    ws.getRow(2).height = 32;
+    ws.getRow(hs).height = 32;
   });
   return await wb.xlsx.writeBuffer();
 }
@@ -11517,7 +11521,7 @@ window.HAZIR_RAPOR_URET['personel-kopuk'] = async (secim) => {
   const f = secim.filtreler || {}, fk = Object.keys(f).find(k => ykAnahtar(k) === 'LOKASYON');
   const sec = fk && Array.isArray(f[fk]) ? f[fk] : [];
   const lok = sec.length ? KR_LOKASYONLAR.filter(l => sec.includes(l)) : KR_LOKASYONLAR.slice();
-  return await krExcelUret(await krOku(ykIsoToTarih(x), ykIsoToTarih(y), lok), { k: 'ad', yon: 1 });
+  return await krExcelUret(await krOku(ykIsoToTarih(x), ykIsoToTarih(y), lok), { k: 'ad', yon: 1 }, true);
 };
 document.getElementById('krAra').addEventListener('input', () => { if (krVeri) krCiz(); });
 function krCiz(){

@@ -1001,6 +1001,15 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <input type="text" id="krAra" placeholder="Ara (ad, sicil)…" style="min-width:200px;">
             <span id="krDurum" class="status" style="margin:0;"></span>
           </div>
+          <div class="row" style="margin-top:8px;">
+            <span title="Excel'de her seçilen lokasyon ayrı sayfa; tarih aralığı yukarıdaki">Excel lokasyonları:</span>
+            <label><input type="checkbox" class="kr-ex-lok" value="Osmaniye" checked> Osmaniye</label>
+            <label><input type="checkbox" class="kr-ex-lok" value="Aydın"> Aydın</label>
+            <label><input type="checkbox" class="kr-ex-lok" value="Afyon"> Afyon</label>
+            <label><input type="checkbox" class="kr-ex-lok" value="Gaziantep"> Gaziantep</label>
+            <button class="btn" id="krExTum" type="button">Hepsini Seç</button>
+            <button class="btn" id="krExcelBtn" title="Seçilen her lokasyon ayrı sayfada">⬇ Excel'e Aktar</button>
+          </div>
           <div class="prev-wrap kr-wrap" style="max-height:70vh;" id="krTabloWrap"></div>
         </div>
       </div>
@@ -11336,6 +11345,27 @@ function krModel(kopuk, arsiv, lok, t1, t2){
   top.acht = top.cagri ? top.sure / top.cagri : null; top.oran = top.cagri ? top.kopuk / top.cagri : null; top.pay = top.kopuk ? 1 : null;
   return { satirlar, nedenler: N, top, cagriVar: !!arsiv };
 }
+const KR_LOKASYONLAR = ['Osmaniye', 'Aydın', 'Afyon', 'Gaziantep'];
+// Lokasyonların modelleri tek okumayla (Excel ve Hazır Raporlar birden çok lokasyon ister). t1/t2: gg.aa.yyyy
+async function krOku(t1, t2, lokasyonlar, durum){
+  const d = durum || (() => {});
+  d('Köpük verisi okunuyor…');
+  const v = await authFetch(KP_URL(`'${KP_PER_KOPUK}'!A2:F`) + '?valueRenderOption=UNFORMATTED_VALUE');
+  const osm = lokasyonlar.some(l => ykAnahtar(l) === ykAnahtar('Osmaniye'));
+  let arsiv = null; const gorev = new Map();
+  if (osm){
+    d('Günlük Veri Arşivi okunuyor…'); arsiv = await gvArsivOku(t1, t2);
+    // Görev: Yoklama Personel Listesi'ndeki GÖREV (ör. VATANDAŞ TEMSİLCİSİ), Sicil ile — rapor grubu kodu (Asistan/SM) gösterilmez
+    const ayar = ykAyar || await ykAyarYukle();
+    ayar.personel.forEach(p => { if (p.sicil && p.gorev) gorev.set(String(p.sicil).trim(), String(p.gorev).trim().toLocaleUpperCase('tr-TR')); });
+  }
+  return lokasyonlar.map(lok => {
+    const o = ykAnahtar(lok) === ykAnahtar('Osmaniye');
+    const M = Object.assign(krModel(v.values || [], o ? arsiv : null, lok, t1, t2), { lok, t1, t2 });
+    M.satirlar.forEach(k => { k.grup = gorev.get(String(k.sicil)) || ''; });
+    return M;
+  });
+}
 document.getElementById('krGetir').addEventListener('click', async () => {
   const t1 = ykIsoToTarih(document.getElementById('krBas').value), t2 = ykIsoToTarih(document.getElementById('krSon').value);
   const lok = document.getElementById('krLok').value;
@@ -11343,22 +11373,152 @@ document.getElementById('krGetir').addEventListener('click', async () => {
   if (ykSira(t2) < ykSira(t1)){ ykDurum('krDurum', 'Bitiş tarihi başlangıçtan önce olamaz.', 'err'); return; }
   const btn = document.getElementById('krGetir'); btn.disabled = true;
   try {
-    ykDurum('krDurum', 'Köpük verisi okunuyor…');
-    const v = await authFetch(KP_URL(`'${KP_PER_KOPUK}'!A2:F`) + '?valueRenderOption=UNFORMATTED_VALUE');
-    let arsiv = null, gorev = new Map();
-    if (ykAnahtar(lok) === ykAnahtar('Osmaniye')){
-      ykDurum('krDurum', 'Günlük Veri Arşivi okunuyor…'); arsiv = await gvArsivOku(t1, t2);
-      // Görev: Yoklama Personel Listesi'ndeki GÖREV (ör. VATANDAŞ TEMSİLCİSİ), Sicil ile — rapor grubu kodu (Asistan/SM) gösterilmez
-      const ayar = ykAyar || await ykAyarYukle();
-      ayar.personel.forEach(p => { if (p.sicil && p.gorev) gorev.set(String(p.sicil).trim(), String(p.gorev).trim().toLocaleUpperCase('tr-TR')); });
-    }
-    krVeri = Object.assign(krModel(v.values || [], arsiv, lok, t1, t2), { lok, t1, t2 });
-    krVeri.satirlar.forEach(k => { k.grup = gorev.get(String(k.sicil)) || ''; });
+    [krVeri] = await krOku(t1, t2, [lok], m => ykDurum('krDurum', m));
     ykDurum('krDurum', `${lok} · ${t1} – ${t2} · ${krVeri.satirlar.length} kişi`, 'ok');
     krCiz();
   } catch(err){ ykDurum('krDurum', '✗ ' + err.message, 'err'); }
   finally { btn.disabled = false; }
 });
+// Sıralama (ekran ve Excel ortak): k = 'ad' | 'sicil' | 'grup' | 'cagri' | 'acht' | 'kopuk' | 'oran' | 'pay' | 'n:<neden>'
+function krDeger(k, a){ return a.startsWith('n:') ? (k.n[a.slice(2)] || 0) : k[a]; }
+function krSirala(liste, sira){
+  const a = sira.k, metin = a === 'ad' || a === 'sicil' || a === 'grup';
+  return liste.slice().sort((x, y) => {
+    const p = krDeger(x, a), q = krDeger(y, a);
+    if (metin) return String(p || '').localeCompare(String(q || ''), 'tr') * sira.yon || x.ad.localeCompare(y.ad, 'tr');
+    return ((p == null ? -Infinity : p) - (q == null ? -Infinity : q)) * sira.yon || x.ad.localeCompare(y.ad, 'tr');
+  });
+}
+// Excel: her lokasyon ayrı sayfa. Başlık birleşik/ortalı, siyah ince kenarlık, kılavuz çizgisi kapalı, ilk sütun ve başlık sabit.
+// Köpük, ACHT, Köpük Oranı, Lokasyon Payı ve TOPLAM satırı formül (Osmaniye'de ACHT için Görüşme Süresi sütunu da yazılır).
+async function krExcelUret(modeller, sira){
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Zafer Çolak'; wb.lastModifiedBy = 'Zafer Çolak'; wb.created = new Date(); wb.modified = new Date();
+  const ince = { style:'thin', color:{ argb:'FF000000' } }, kenar = { top:ince, left:ince, bottom:ince, right:ince };
+  const harf = n => { let h = ''; while (n > 0){ const m = (n - 1) % 26; h = String.fromCharCode(65 + m) + h; n = Math.floor((n - 1) / 26); } return h; };
+  modeller.forEach(M => {
+    const ws = wb.addWorksheet(String(M.lok).toLocaleUpperCase('tr-TR').slice(0, 31), { views: [{ state:'frozen', xSplit:1, ySplit:2, showGridLines:false }] });
+    const osm = M.cagriVar;
+    // sütunlar: [başlık, tür] — tür: metin | sayi | ondalik | yuzde
+    const kol = [['Personel', 'metin'], ['Sicil', 'metin']];
+    if (osm) kol.push(['Görev', 'metin'], ['Çağrı', 'sayi'], ['Görüşme Süresi (sn)', 'sayi'], ['ACHT', 'ondalik']);
+    kol.push(['Köpük', 'sayi'], [osm ? 'Köpük Oranı' : 'Lokasyon Payı', 'yuzde']);
+    M.nedenler.forEach(n => kol.push([n, 'sayi']));
+    const ix = ad => kol.findIndex(x => x[0] === ad) + 1, L = ad => harf(ix(ad));
+    const nBas = kol.length - M.nedenler.length + 1, nSon = kol.length;
+    const liste = krSirala(M.satirlar, sira), ilk = 3, son = ilk + liste.length - 1, top = son + 1;
+    // 1. satır: başlık
+    ws.getCell(1, 1).value = `${String(M.lok).toLocaleUpperCase('tr-TR')} PERSONEL KÖPÜK ${M.t1} - ${M.t2}`;
+    ws.mergeCells(1, 1, 1, kol.length);
+    ws.getCell(1, 1).font = { name:'Calibri', size:12, bold:true };
+    ws.getCell(1, 1).alignment = { horizontal:'center', vertical:'middle' };
+    // 2. satır: sütun başlıkları
+    kol.forEach(([b], i) => { const c = ws.getCell(2, i + 1); c.value = b; c.font = { name:'Calibri', size:11, bold:true }; c.alignment = { horizontal:'center', vertical:'middle', wrapText:true }; c.border = kenar; });
+    const nAralik = r => nBas <= nSon ? `${harf(nBas)}${r}:${harf(nSon)}${r}` : null;
+    liste.forEach((k, i) => {
+      const r = ilk + i, row = ws.getRow(r);
+      row.getCell(1).value = k.ad;
+      row.getCell(2).value = k.sicil && /^\d+$/.test(k.sicil) ? Number(k.sicil) : (k.sicil || '');
+      if (osm){
+        row.getCell(ix('Görev')).value = k.grup || '';
+        row.getCell(ix('Çağrı')).value = k.cagri;
+        row.getCell(ix('Görüşme Süresi (sn)')).value = k.sure;
+        row.getCell(ix('ACHT')).value = { formula: `IFERROR(${L('Görüşme Süresi (sn)')}${r}/${L('Çağrı')}${r},"")` };
+        row.getCell(ix('Köpük Oranı')).value = { formula: `IFERROR(${L('Köpük')}${r}/${L('Çağrı')}${r},"")` };
+      } else row.getCell(ix('Lokasyon Payı')).value = { formula: `IFERROR(${L('Köpük')}${r}/${L('Köpük')}$${top},"")` };
+      M.nedenler.forEach((n, j) => { row.getCell(nBas + j).value = k.n[n] || 0; });
+      row.getCell(ix('Köpük')).value = nAralik(r) ? { formula: `SUM(${nAralik(r)})` } : 0;
+    });
+    // TOPLAM
+    const tr = ws.getRow(top);
+    tr.getCell(1).value = 'TOPLAM';
+    kol.forEach(([b, t], i) => {
+      const c = i + 1, h = harf(c);
+      if (t === 'metin') return;
+      if (b === 'ACHT') tr.getCell(c).value = { formula: `IFERROR(${L('Görüşme Süresi (sn)')}${top}/${L('Çağrı')}${top},"")` };
+      else if (b === 'Köpük Oranı') tr.getCell(c).value = { formula: `IFERROR(${L('Köpük')}${top}/${L('Çağrı')}${top},"")` };
+      else if (b === 'Lokasyon Payı') tr.getCell(c).value = { formula: `IFERROR(${L('Köpük')}${top}/${L('Köpük')}${top},"")` };
+      else tr.getCell(c).value = liste.length ? { formula: `SUM(${h}${ilk}:${h}${son})` } : 0;
+    });
+    // biçim
+    for (let r = ilk; r <= top; r++){
+      kol.forEach(([b, t], i) => {
+        const c = ws.getCell(r, i + 1);
+        c.border = kenar; c.font = { name:'Calibri', size:11, bold: r === top };
+        c.alignment = { horizontal: t === 'metin' ? (i === 1 ? 'center' : 'left') : 'right', vertical:'middle' };
+        if (t === 'sayi') c.numFmt = '#,##0';
+        else if (t === 'ondalik') c.numFmt = '#,##0.00';
+        else if (t === 'yuzde') c.numFmt = '0.00%';
+      });
+    }
+    // sütun genişlikleri (içeriğe göre)
+    kol.forEach(([b, t], i) => {
+      let w = t === 'metin' ? Math.max(...liste.map(k => String(i === 0 ? k.ad : i === 1 ? k.sicil : k.grup || '').length), b.length) : Math.max(b.length > 14 ? 12 : b.length, 9);
+      ws.getColumn(i + 1).width = Math.min(45, w + 3);
+    });
+    ws.getRow(2).height = 32;
+  });
+  return await wb.xlsx.writeBuffer();
+}
+document.getElementById('krExTum').addEventListener('click', () => {
+  const k = [...document.querySelectorAll('.kr-ex-lok')], hepsi = k.every(x => x.checked);
+  k.forEach(x => { x.checked = !hepsi; });
+  document.getElementById('krExTum').textContent = hepsi ? 'Hepsini Seç' : 'Hepsini Kaldır';
+});
+document.getElementById('krExcelBtn').addEventListener('click', async () => {
+  const t1 = ykIsoToTarih(document.getElementById('krBas').value), t2 = ykIsoToTarih(document.getElementById('krSon').value);
+  const lok = [...document.querySelectorAll('.kr-ex-lok')].filter(x => x.checked).map(x => x.value);
+  if (!t1 || !t2){ ykDurum('krDurum', 'Tarih aralığı seç.', 'err'); return; }
+  if (ykSira(t2) < ykSira(t1)){ ykDurum('krDurum', 'Bitiş tarihi başlangıçtan önce olamaz.', 'err'); return; }
+  if (!lok.length){ ykDurum('krDurum', 'Excel için en az bir lokasyon seç.', 'err'); return; }
+  const btn = document.getElementById('krExcelBtn'); btn.disabled = true;
+  try {
+    const modeller = await krOku(t1, t2, lok, m => ykDurum('krDurum', m));
+    ykDurum('krDurum', 'Excel hazırlanıyor…');
+    const buf = await krExcelUret(modeller, krSira);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `Personel Köpük ${t1}-${t2}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    ykDurum('krDurum', `✓ Excel oluşturuldu: ${lok.join(', ')} (her lokasyon ayrı sayfa).`, 'ok');
+  } catch(err){ ykDurum('krDurum', '✗ Excel oluşturulamadı: ' + err.message, 'err'); }
+  finally { btn.disabled = false; }
+});
+// Panel köprüsü — Hazır Raporlar istekleri ({tur:'rapor-uret'|'rapor-secim', uretici, secim}); Dashboard'daki blokla aynı.
+(function(){
+  if (window.parent === window) return;
+  let sira = Promise.resolve();
+  window.addEventListener('message', e => {
+    if (e.source !== window.parent || e.origin !== location.origin) return;
+    const m = e.data || {};
+    if (m.kaynak !== 'alo144-panel' || (m.tur !== 'rapor-uret' && m.tur !== 'rapor-secim')) return;
+    const cevap = o => { try { window.parent.postMessage(Object.assign({ kaynak:'alo144-panel', tur:'rapor-sonuc', no: m.no }, o), '/', o.buf ? [o.buf] : undefined); } catch(err){} };
+    sira = sira.then(async () => {
+      try {
+        const f = (m.tur === 'rapor-secim' ? window.HAZIR_RAPOR_SECIM : window.HAZIR_RAPOR_URET)[m.uretici];
+        if (!f) throw new Error(m.tur === 'rapor-secim' ? 'Bu raporun filtre listesi programda tanımlı değil (Ctrl+F5).' : 'Bu rapor programda tanımlı değil (program güncel olmayabilir, Ctrl+F5).');
+        const bas = Date.now();
+        while (!accessToken){ if (Date.now() - bas > 20000) throw new Error('Program girişi tamamlanmadı.'); await new Promise(r => setTimeout(r, 200)); }
+        if (m.tur === 'rapor-secim'){ cevap({ secimler: await f() }); return; }
+        const buf = await f(m.secim || {});
+        cevap({ buf: buf instanceof ArrayBuffer ? buf : (buf.buffer || buf) });
+      } catch(err){ cevap({ hata: err.message || String(err) }); }
+    });
+  });
+})();
+// Hazır Raporlar (Panel): veri|personel-kopuk — Tarih aralığı + Lokasyon (çoklu; boşsa hepsi), her lokasyon ayrı sayfa
+window.HAZIR_RAPOR_SECIM = window.HAZIR_RAPOR_SECIM || {};
+window.HAZIR_RAPOR_URET = window.HAZIR_RAPOR_URET || {};
+window.HAZIR_RAPOR_SECIM['personel-kopuk'] = async () => [{ ad: 'Lokasyon', tur: 'coklu', secenekler: KR_LOKASYONLAR.map(l => ({ deger: l, ad: l })), bos: 'Tüm Lokasyonlar' }];
+window.HAZIR_RAPOR_URET['personel-kopuk'] = async (secim) => {
+  const a = String(secim.bas || '').slice(0, 10), b = String(secim.bit || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b)) throw new Error('Başlangıç ve bitiş seçin.');
+  const [x, y] = a <= b ? [a, b] : [b, a];
+  const f = secim.filtreler || {}, fk = Object.keys(f).find(k => ykAnahtar(k) === 'LOKASYON');
+  const sec = fk && Array.isArray(f[fk]) ? f[fk] : [];
+  const lok = sec.length ? KR_LOKASYONLAR.filter(l => sec.includes(l)) : KR_LOKASYONLAR.slice();
+  return await krExcelUret(await krOku(ykIsoToTarih(x), ykIsoToTarih(y), lok), { k: 'ad', yon: 1 });
+};
 document.getElementById('krAra').addEventListener('input', () => { if (krVeri) krCiz(); });
 function krCiz(){
   const M = krVeri, ara = ykAd(document.getElementById('krAra').value || '');
@@ -11372,13 +11532,8 @@ function krCiz(){
   if (M.cagriVar) kol.push(['oran', 'Köpük Oranı', k => k.oran, yuzde, true]);
   else kol.push(['pay', 'Lokasyon Payı', k => k.pay, yuzde, true]);
   M.nedenler.forEach(n => kol.push(['n:' + n, n, k => k.n[n] || 0, sayi, true]));
-  const c = kol.find(x => x[0] === krSira.k) || kol[0];
-  const liste = M.satirlar.filter(k => !ara || ykAd(k.ad).includes(ara) || String(k.sicil).includes(ara))
-    .sort((x, y) => {
-      const a = c[2](x), b = c[2](y);
-      if (c[4]) return ((a == null ? -Infinity : a) - (b == null ? -Infinity : b)) * krSira.yon || x.ad.localeCompare(y.ad, 'tr');
-      return String(a || '').localeCompare(String(b || ''), 'tr') * krSira.yon;
-    });
+  if (!kol.some(x => x[0] === krSira.k)) krSira = { k: 'ad', yon: 1 };
+  const liste = krSirala(M.satirlar.filter(k => !ara || ykAd(k.ad).includes(ara) || String(k.sicil).includes(ara)), krSira);
   const th = kol.map(x => `<th data-k="${ykEsc(x[0])}" class="${x[4] ? 'sayi' : ''}">${ykEsc(x[1])}${krSira.k === x[0] ? (krSira.yon > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('');
   const satir = k => '<tr>' + kol.map(x => `<td class="${x[4] ? 'sayi' : ''}">${ykEsc(x[3](x[2](k)))}</td>`).join('') + '</tr>';
   const T = M.top, topSatir = '<tr class="toplam">' + kol.map((x, i) => {

@@ -11321,7 +11321,6 @@ function krModel(kopuk, arsiv, lok, t1, t2){
       if (!g && !sn) return;
       const k = kisi('S:' + x.sicil, '', x.sicil);
       if (x.ad) k.ad = String(x.ad).replace(/\s+/g, ' ').trim().toLocaleUpperCase('tr-TR');   // arşivdeki yazım
-      if (x.grup) k.grup = x.grup;
       k.cagri += g; k.sure += sn;
     });
   });
@@ -11346,9 +11345,15 @@ document.getElementById('krGetir').addEventListener('click', async () => {
   try {
     ykDurum('krDurum', 'Köpük verisi okunuyor…');
     const v = await authFetch(KP_URL(`'${KP_PER_KOPUK}'!A2:F`) + '?valueRenderOption=UNFORMATTED_VALUE');
-    let arsiv = null;
-    if (ykAnahtar(lok) === ykAnahtar('Osmaniye')){ ykDurum('krDurum', 'Günlük Veri Arşivi okunuyor…'); arsiv = await gvArsivOku(t1, t2); }
+    let arsiv = null, gorev = new Map();
+    if (ykAnahtar(lok) === ykAnahtar('Osmaniye')){
+      ykDurum('krDurum', 'Günlük Veri Arşivi okunuyor…'); arsiv = await gvArsivOku(t1, t2);
+      // Görev: Yoklama Personel Listesi'ndeki GÖREV (ör. VATANDAŞ TEMSİLCİSİ), Sicil ile — rapor grubu kodu (Asistan/SM) gösterilmez
+      const ayar = ykAyar || await ykAyarYukle();
+      ayar.personel.forEach(p => { if (p.sicil && p.gorev) gorev.set(String(p.sicil).trim(), String(p.gorev).trim().toLocaleUpperCase('tr-TR')); });
+    }
     krVeri = Object.assign(krModel(v.values || [], arsiv, lok, t1, t2), { lok, t1, t2 });
+    krVeri.satirlar.forEach(k => { k.grup = gorev.get(String(k.sicil)) || ''; });
     ykDurum('krDurum', `${lok} · ${t1} – ${t2} · ${krVeri.satirlar.length} kişi`, 'ok');
     krCiz();
   } catch(err){ ykDurum('krDurum', '✗ ' + err.message, 'err'); }
@@ -11362,7 +11367,7 @@ function krCiz(){
   const yuzde = v => v == null ? '' : '%' + (v * 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // sütunlar: [anahtar, başlık, değer(k), biçim, sayı mı]
   const kol = [['ad', 'Personel', k => k.ad, String, false], ['sicil', 'Sicil', k => k.sicil, String, false]];
-  if (M.cagriVar) kol.push(['grup', 'Grup', k => k.grup, String, false], ['cagri', 'Çağrı', k => k.cagri, sayi, true], ['acht', 'ACHT', k => k.acht, ondalik, true]);
+  if (M.cagriVar) kol.push(['grup', 'Görev', k => k.grup, String, false], ['cagri', 'Çağrı', k => k.cagri, sayi, true], ['acht', 'ACHT', k => k.acht, ondalik, true]);
   kol.push(['kopuk', 'Köpük', k => k.kopuk, sayi, true]);
   if (M.cagriVar) kol.push(['oran', 'Köpük Oranı', k => k.oran, yuzde, true]);
   else kol.push(['pay', 'Lokasyon Payı', k => k.pay, yuzde, true]);

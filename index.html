@@ -172,6 +172,10 @@
   #ykSebepTablo td.yaz{ width:20%; }
   table.prev td.sayi, table.prev th.sayi{ text-align:right; }
   table.prev tr.toplam td{ font-weight:700; background:var(--panel2); }
+  .kr-wrap table.prev{ margin-top:0; width:auto; }
+  .kr-wrap table.prev th{ cursor:pointer; z-index:2; }
+  .kr-wrap table.prev th:first-child, .kr-wrap table.prev td:first-child{ position:sticky; left:0; z-index:1; }
+  .kr-wrap table.prev th:first-child{ z-index:3; }
   table.prev td.eksik{ color:var(--danger); font-weight:600; }
   table.prev td.yok{ color:var(--danger); }
   table.prev td.soluk{ color:var(--dim2); }
@@ -979,6 +983,23 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           </div>
           <div class="hint" style="margin:10px 0 0;">Değiştirdiğin satırlar sarı görünür; <b>Kaydet</b> deyince yalnız onlar tabloya yazılır (aynı satırın üzerine).</div>
           <div class="prev-wrap" style="max-height:none;"><table class="prev" id="kpPerTablo" style="width:auto;"></table></div>
+        </div>
+      </div>
+
+      <!-- ===== PERSONEL KÖPÜK (24.12.2026) — KÖPÜK TALEP DAĞILIMI > PERSONEL KÖPÜK + GÜNLÜK VERİ ARŞİVİ (çağrı, ACHT) ===== -->
+      <div id="yk-kopukrap" class="yk-alt" style="display:none;">
+        <div class="page-title">Personel Köpük</div>
+        <div class="page-sub">Seçilen tarih aralığında her personelin köpükleri nedenlere göre. Osmaniye'de çağrı sayısı ve ACHT Günlük Veri Arşivi'nden gelir (Sicil ile); diğer lokasyonlarda kişinin lokasyon köpüğündeki payı gösterilir. Başlığa tıklayınca o sütuna göre sıralanır.</div>
+        <div class="card">
+          <div class="row">
+            <label>Başlangıç: <input type="date" id="krBas"></label>
+            <label>Bitiş: <input type="date" id="krSon"></label>
+            <label>Lokasyon: <select id="krLok"><option>Osmaniye</option><option>Aydın</option><option>Afyon</option><option>Gaziantep</option></select></label>
+            <button class="btn primary" id="krGetir">Getir</button>
+            <input type="text" id="krAra" placeholder="Ara (ad, sicil)…" style="min-width:200px;">
+            <span id="krDurum" class="status" style="margin:0;"></span>
+          </div>
+          <div class="prev-wrap kr-wrap" style="max-height:70vh;" id="krTabloWrap"></div>
         </div>
       </div>
 
@@ -5813,6 +5834,7 @@ function ykSayfaAc(id){
   if (id === 'gtayar') gtAyarSayfasi();
   if (id === 'kopuk') kpSayfasi();
   if (id === 'kopukper') kpPerSayfasi();
+  if (id === 'kopukrap') krSayfasi();
   if (id === 'rokil') kilSayfasi();
   if (id === 'ro') roSayfasi();
   if (id === 'rosab') roSablonSayfasi();
@@ -7737,7 +7759,7 @@ document.addEventListener('focusout', e => {
 // ============================================================================
 const GV_TAB = 'GÜNLÜK VERİ SÜTUNLAR';
 const RO_SAYFALAR = [ { id:'rokil', ad:'Rapor Kılavuzu', ikon:'📖', svg:'kitap' }, { id:'roex', ad:'Excel Oluştur', ikon:'📥', svg:'yukle' }, { id:'ro', ad:'Rapor Al', ikon:'🏭', svg:'dosya' }, { id:'rosab', ad:'Şablonlar', ikon:'▦', svg:'tablo' }, { id:'rokat', ad:'Veri Kataloğu', ikon:'🗂', svg:'klasor' }, { id:'roayar', ad:'Rapor Kaynakları', ikon:'⚙', svg:'ayar' } ];   // Rapor Oluşturucu (en alttaki script) — yalnız userPerms.raporOlusturucu
-const KP_SAYFALAR = [ { id:'kopuk', ad:'Köpük Çağrı', ikon:'☎', svg:'telefon' }, { id:'kopukper', ad:'Köpük Personel Listesi', ikon:'👥', svg:'kisiler' } ];   // Köpük Çağrı bölümü (en alttaki script)
+const KP_SAYFALAR = [ { id:'kopuk', ad:'Köpük Çağrı', ikon:'☎', svg:'telefon' }, { id:'kopukper', ad:'Köpük Personel Listesi', ikon:'👥', svg:'kisiler' }, { id:'kopukrap', ad:'Personel Köpük', ikon:'📊', svg:'grafik' } ];   // Köpük Çağrı bölümü (en alttaki script)
 const GV_SAYFALAR = [
   { id:'gv',     ad:'Günlük Veri Hazırlama', ikon:'📊', svg:'grafik' },
   { id:'gvayar', ad:'Günlük Veri Ayarları',  ikon:'⚙',  svg:'ayar' },
@@ -11192,32 +11214,155 @@ document.getElementById('kpYazBtn').addEventListener('click', async () => {
   } catch(err){ ykDurum('kpYazDurum', '✗ ' + err.message, 'err'); }
   finally { btn.disabled = !(kpSonuc && !kpSonuc.sorunlar.length && kpSonuc.sayilan === kpSonuc.toplam); }
 });
-// PERSONEL KÖPÜK yazımı (22.12.2026): sekme okunur, yüklenen günlerin satırları çıkarılır, yenileri eklenir,
-// hepsi tarih / ad / neden sırasıyla sekmeye yeniden yazılır, artan eski satırlar temizlenir. Sekme yoksa yazılmaz (uyarı döner).
-async function kpPersonelKopukYaz(s){
-  if (!kpTablo.perKopukVar) return `${KP_PER_KOPUK} sekmesi yok, personel köpük yazılmadı`;
-  const v = await authFetch(KP_URL(`'${KP_PER_KOPUK}'!A1:F`) + '?valueRenderOption=FORMATTED_VALUE');
-  const T = v.values || [];
-  const bas = T.length ? T[0] : ['Tarih', 'Personel', 'Sicil', 'Lokasyon', 'Neden', 'Adet'];
-  const gunler = new Set(s.gunler);
-  const eski = T.slice(1).filter(r => r && r.length && String(r[0] || '').trim() !== '' && !gunler.has(ykTarih(r[0])));
-  const yeni = [...s.perSayim.values()].map(x => [x.tarih, String(x.p ? x.p.ad : '').replace(/\s+/g, ' ').trim().toLocaleUpperCase('tr-TR'), x.p ? x.p.sicil : '', x.p ? x.p.lokasyon : x.lok, x.neden, x.adet]);
-  const satirlar = eski.map(r => [ykTarih(r[0]) || r[0], r[1] || '', r[2] || '', r[3] || '', r[4] || '', r[5] == null ? '' : r[5]]).concat(yeni);
-  satirlar.sort((a, b) => (ykSira(a[0]) - ykSira(b[0])) || String(a[1]).localeCompare(String(b[1]), 'tr') || String(a[4]).localeCompare(String(b[4]), 'tr'));
-  // Sekme yetmezse satır eklenir (yazma ızgara dışına taşmasın)
-  const meta = await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${KP_DOSYA}?fields=sheets.properties(title,sheetId,gridProperties.rowCount)`);
-  const sp = (meta.sheets || []).map(x => x.properties).find(x => x.title === KP_PER_KOPUK);
-  const gerek = satirlar.length + 1, var_ = sp ? sp.gridProperties.rowCount : 0;
-  if (sp && gerek > var_) await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${KP_DOSYA}:batchUpdate`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: [{ appendDimension: { sheetId: sp.sheetId, dimension: 'ROWS', length: gerek - var_ + 500 } }] }) });
-  const PARCA = 20000;
-  for (let i = 0; i < satirlar.length; i += PARCA){
-    const p = satirlar.slice(i, i + PARCA);
-    await batchUpdateValues(KP_DOSYA, [{ range: `'${KP_PER_KOPUK}'!A${i + 2}:F${i + 1 + p.length}`, values: p }]);
+// PERSONEL KÖPÜK yazımı (24.12.2026): sekmenin tamamı yeniden yazılmaz (sekme 190 bin satırı geçti). Yalnız A sütunu
+// (tarih) okunur; yüklenen günlerin satırları silinir, yeni satırlar (tarih / ad / neden sırasıyla) o tarihlerin
+// yerine eklenir. Eklenen satırlar bir üstteki satırın biçimini alır. Diğer günlere dokunulmaz. Sekme yoksa yazılmaz.
+// Plan (saf, ağ yok): tarihler = 2. satırdan itibaren A sütunu; dönen indeksler 0 tabanlı sayfa satırı (0 = başlık).
+function kpPerKopukPlan(tarihler, gunler){
+  const gun = new Set(gunler), sil = [];
+  let son = 0;   // son dolu satır (tarihler içindeki sıra + 1)
+  tarihler.forEach((v, i) => {
+    const t = ykTarih(v); if (!t) return;
+    son = i + 1;
+    if (gun.has(t)){
+      const r = i + 1, a = sil[sil.length - 1];
+      if (a && a[1] === r) a[1] = r + 1; else sil.push([r, r + 1]);
+    }
+  });
+  // Silmeden sonra kalan dolu satırlar içinde, yüklenen ilk günden sonraki ilk satırın yeri = ekleme yeri
+  const ilk = Math.min(...gunler.map(ykSira));
+  let kalan = 0, ekle = null;
+  for (let i = 0; i < son; i++){
+    const t = ykTarih(tarihler[i]);
+    if (t && gun.has(t)) continue;
+    if (ekle == null && t && ykSira(t) > ilk) ekle = kalan + 1;
+    kalan++;
   }
-  if (T.length > gerek) await authFetch(KP_URL(`'${KP_PER_KOPUK}'!A${gerek + 1}:F${T.length}`, ':clear'), { method: 'POST' });
-  if (!T.length) await batchUpdateValues(KP_DOSYA, [{ range: `'${KP_PER_KOPUK}'!A1:F1`, values: [bas] }]);
-  return `${KP_PER_KOPUK}: ${yeni.length} satır yazıldı (${s.gunler.length} gün)`;
+  if (ekle == null) ekle = kalan + 1;
+  return { sil, ekle, silinen: sil.reduce((n, [a, b]) => n + b - a, 0) };
+}
+async function kpPersonelKopukYaz(s){
+  if (!kpTablo.perKopukVar || kpTablo.perKopukId == null) return `${KP_PER_KOPUK} sekmesi yok, personel köpük yazılmadı`;
+  const sid = kpTablo.perKopukId;
+  const v = await authFetch(KP_URL(`'${KP_PER_KOPUK}'!A2:A`) + '?valueRenderOption=FORMATTED_VALUE');
+  const tarihler = (v.values || []).map(r => (r && r[0]) || '');
+  const yeni = [...s.perSayim.values()].map(x => [x.tarih, String(x.p ? x.p.ad : '').replace(/\s+/g, ' ').trim().toLocaleUpperCase('tr-TR'), x.p ? x.p.sicil : '', x.p ? x.p.lokasyon : x.lok, x.neden, x.adet]);
+  yeni.sort((a, b) => (ykSira(a[0]) - ykSira(b[0])) || String(a[1]).localeCompare(String(b[1]), 'tr') || String(a[4]).localeCompare(String(b[4]), 'tr'));
+  const plan = kpPerKopukPlan(tarihler, s.gunler);
+  const istek = plan.sil.slice().reverse().map(([a, b]) => ({ deleteDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: a, endIndex: b } } }));
+  if (yeni.length) istek.push({ insertDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: plan.ekle, endIndex: plan.ekle + yeni.length }, inheritFromBefore: plan.ekle > 1 } });
+  if (istek.length) await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${KP_DOSYA}:batchUpdate`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: istek }) });
+  const PARCA = 20000;
+  for (let i = 0; i < yeni.length; i += PARCA){
+    const p = yeni.slice(i, i + PARCA), r1 = plan.ekle + 1 + i;
+    await batchUpdateValues(KP_DOSYA, [{ range: `'${KP_PER_KOPUK}'!A${r1}:F${r1 + p.length - 1}`, values: p }]);
+  }
+  return `${KP_PER_KOPUK}: ${yeni.length} satır yazıldı (${s.gunler.length} gün${plan.silinen ? `, eski ${plan.silinen} satır yerine` : ''})`;
+}
+// ---------- Personel Köpük (24.12.2026) ----------
+// Kaynak: KÖPÜK TALEP DAĞILIMI > PERSONEL KÖPÜK (Tarih | Personel | Sicil | Lokasyon | Neden | Adet) ve, Osmaniye için,
+// GÜNLÜK VERİ ARŞİVİ (Gelen Çağrı, Görüşme Süresi; Sicil ile). ACHT = Σ Görüşme Süresi ÷ Σ Gelen Çağrı (sn).
+// Hesap ve yorum yok; tablo yalnız veriyi gösterir (Zafer: değerlendirme gözle yapılacak). Neden sütunları veride
+// geçen nedenlerden (alfabetik) gelir, koda yazılı değildir.
+let krVeri = null, krSira = { k: 'ad', yon: 1 };
+function krSayfasi(){
+  const b = document.getElementById('krBas'), e = document.getElementById('krSon');
+  const dun = ykTarihEkle(ykTarih(new Date()), -1);
+  if (!e.value) e.value = ykTarihToIso(dun);
+  if (!b.value) b.value = ykTarihToIso('01' + dun.slice(2));
+}
+// Saf hesap: köpük satırları + (Osmaniye) arşiv kişileri → tablo modeli
+function krModel(kopuk, arsiv, lok, t1, t2){
+  const a = ykSira(t1), z = ykSira(t2), L = ykAnahtar(lok);
+  const kisiler = new Map(), nedenler = new Set();
+  const kisi = (anahtar, ad, sicil) => {
+    if (!kisiler.has(anahtar)) kisiler.set(anahtar, { ad: '', sicil: sicil || '', grup: '', cagri: 0, sure: 0, kopuk: 0, n: {} });
+    const k = kisiler.get(anahtar); if (ad) k.ad = ad; return k;
+  };
+  kopuk.forEach(r => {
+    const t = ykTarih(r[0]); if (!t || ykSira(t) < a || ykSira(t) > z) return;
+    if (ykAnahtar(r[3]) !== L) return;
+    const sicil = String(r[2] == null ? '' : r[2]).trim(), ad = String(r[1] || '').replace(/\s+/g, ' ').trim().toLocaleUpperCase('tr-TR');
+    const neden = String(r[4] || '').trim(), adet = Number(r[5]) || 0; if (!neden || !adet) return;
+    const k = kisi(sicil ? 'S:' + sicil : 'A:' + ykAd(ad), ad, sicil);
+    k.kopuk += adet; k.n[neden] = (k.n[neden] || 0) + adet; nedenler.add(neden);
+  });
+  if (arsiv) arsiv.forEach((liste, t) => {
+    if (ykSira(t) < a || ykSira(t) > z) return;
+    liste.forEach(x => {
+      if (x.yok || !x.sicil) return;
+      const g = Number(x.degerler['Gelen Çağrı']) || 0, sn = Number(x.degerler['Görüşme Süresi']) || 0;
+      if (!g && !sn) return;
+      const k = kisi('S:' + x.sicil, '', x.sicil);
+      if (x.ad) k.ad = String(x.ad).replace(/\s+/g, ' ').trim().toLocaleUpperCase('tr-TR');   // arşivdeki yazım
+      if (x.grup) k.grup = x.grup;
+      k.cagri += g; k.sure += sn;
+    });
+  });
+  const N = [...nedenler].sort((x, y) => x.localeCompare(y, 'tr'));
+  const satirlar = [...kisiler.values()].filter(k => k.kopuk || k.cagri);
+  const top = { cagri: 0, sure: 0, kopuk: 0, n: {} };
+  satirlar.forEach(k => { top.cagri += k.cagri; top.sure += k.sure; top.kopuk += k.kopuk; N.forEach(n => { top.n[n] = (top.n[n] || 0) + (k.n[n] || 0); }); });
+  satirlar.forEach(k => {
+    k.acht = k.cagri ? k.sure / k.cagri : null;
+    k.oran = k.cagri ? k.kopuk / k.cagri : null;
+    k.pay = top.kopuk ? k.kopuk / top.kopuk : null;
+  });
+  top.acht = top.cagri ? top.sure / top.cagri : null; top.oran = top.cagri ? top.kopuk / top.cagri : null; top.pay = top.kopuk ? 1 : null;
+  return { satirlar, nedenler: N, top, cagriVar: !!arsiv };
+}
+document.getElementById('krGetir').addEventListener('click', async () => {
+  const t1 = ykIsoToTarih(document.getElementById('krBas').value), t2 = ykIsoToTarih(document.getElementById('krSon').value);
+  const lok = document.getElementById('krLok').value;
+  if (!t1 || !t2){ ykDurum('krDurum', 'Tarih aralığı seç.', 'err'); return; }
+  if (ykSira(t2) < ykSira(t1)){ ykDurum('krDurum', 'Bitiş tarihi başlangıçtan önce olamaz.', 'err'); return; }
+  const btn = document.getElementById('krGetir'); btn.disabled = true;
+  try {
+    ykDurum('krDurum', 'Köpük verisi okunuyor…');
+    const v = await authFetch(KP_URL(`'${KP_PER_KOPUK}'!A2:F`) + '?valueRenderOption=UNFORMATTED_VALUE');
+    let arsiv = null;
+    if (ykAnahtar(lok) === ykAnahtar('Osmaniye')){ ykDurum('krDurum', 'Günlük Veri Arşivi okunuyor…'); arsiv = await gvArsivOku(t1, t2); }
+    krVeri = Object.assign(krModel(v.values || [], arsiv, lok, t1, t2), { lok, t1, t2 });
+    ykDurum('krDurum', `${lok} · ${t1} – ${t2} · ${krVeri.satirlar.length} kişi`, 'ok');
+    krCiz();
+  } catch(err){ ykDurum('krDurum', '✗ ' + err.message, 'err'); }
+  finally { btn.disabled = false; }
+});
+document.getElementById('krAra').addEventListener('input', () => { if (krVeri) krCiz(); });
+function krCiz(){
+  const M = krVeri, ara = ykAd(document.getElementById('krAra').value || '');
+  const sayi = v => v == null ? '' : Number(v).toLocaleString('tr-TR');
+  const ondalik = v => v == null ? '' : Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const yuzde = v => v == null ? '' : '%' + (v * 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // sütunlar: [anahtar, başlık, değer(k), biçim, sayı mı]
+  const kol = [['ad', 'Personel', k => k.ad, String, false], ['sicil', 'Sicil', k => k.sicil, String, false]];
+  if (M.cagriVar) kol.push(['grup', 'Grup', k => k.grup, String, false], ['cagri', 'Çağrı', k => k.cagri, sayi, true], ['acht', 'ACHT', k => k.acht, ondalik, true]);
+  kol.push(['kopuk', 'Köpük', k => k.kopuk, sayi, true]);
+  if (M.cagriVar) kol.push(['oran', 'Köpük Oranı', k => k.oran, yuzde, true]);
+  else kol.push(['pay', 'Lokasyon Payı', k => k.pay, yuzde, true]);
+  M.nedenler.forEach(n => kol.push(['n:' + n, n, k => k.n[n] || 0, sayi, true]));
+  const c = kol.find(x => x[0] === krSira.k) || kol[0];
+  const liste = M.satirlar.filter(k => !ara || ykAd(k.ad).includes(ara) || String(k.sicil).includes(ara))
+    .sort((x, y) => {
+      const a = c[2](x), b = c[2](y);
+      if (c[4]) return ((a == null ? -Infinity : a) - (b == null ? -Infinity : b)) * krSira.yon || x.ad.localeCompare(y.ad, 'tr');
+      return String(a || '').localeCompare(String(b || ''), 'tr') * krSira.yon;
+    });
+  const th = kol.map(x => `<th data-k="${ykEsc(x[0])}" class="${x[4] ? 'sayi' : ''}">${ykEsc(x[1])}${krSira.k === x[0] ? (krSira.yon > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('');
+  const satir = k => '<tr>' + kol.map(x => `<td class="${x[4] ? 'sayi' : ''}">${ykEsc(x[3](x[2](k)))}</td>`).join('') + '</tr>';
+  const T = M.top, topSatir = '<tr class="toplam">' + kol.map((x, i) => {
+    if (i === 0) return '<td>TOPLAM</td>';
+    if (!x[4]) return '<td></td>';
+    const v = x[0] === 'cagri' ? T.cagri : x[0] === 'acht' ? T.acht : x[0] === 'kopuk' ? T.kopuk : x[0] === 'oran' ? T.oran : x[0] === 'pay' ? T.pay : T.n[x[0].slice(2)] || 0;
+    return `<td class="sayi">${ykEsc(x[3](v))}</td>`;
+  }).join('') + '</tr>';
+  const w = document.getElementById('krTabloWrap');
+  w.innerHTML = liste.length ? `<table class="prev"><thead><tr>${th}</tr></thead><tbody>${liste.map(satir).join('')}${topSatir}</tbody></table>`
+    : '<div class="empty" style="padding:14px;">Bu aralıkta kayıt yok.</div>';
+  w.querySelectorAll('th[data-k]').forEach(h => h.addEventListener('click', () => {
+    const k = h.dataset.k; krSira = { k, yon: krSira.k === k ? -krSira.yon : (k === 'ad' || k === 'sicil' || k === 'grup' ? 1 : -1) }; krCiz();
+  }));
 }
 // ---------- Köpük Personel Listesi (PERSONEL sekmesi düzenleme) ----------
 // Satırlar tablodaki satır numarasıyla tutulur; Kaydet yalnız değişen satırları AYNI SATIRIN üzerine yazar,

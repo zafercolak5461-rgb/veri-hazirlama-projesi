@@ -992,8 +992,10 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
         <div class="page-sub">Seçilen tarih aralığında her personelin köpükleri nedenlere göre. Osmaniye'de çağrı sayısı ve ACHT Günlük Veri Arşivi'nden gelir (Sicil ile); diğer lokasyonlarda kişinin lokasyon köpüğündeki payı gösterilir. Başlığa tıklayınca o sütuna göre sıralanır.</div>
         <div class="card">
           <div class="row">
-            <label>Başlangıç: <input type="date" id="krBas"></label>
-            <label>Bitiş: <input type="date" id="krSon"></label>
+            <label title="Tek gün için ikisine aynı tarihi seç">Tarih: <input type="date" id="krBas"> – <input type="date" id="krSon"></label>
+            <button class="btn" id="krDunBtn" title="İki tarih de düne gelir">Dün</button>
+            <label title="Ay seçince ilk tarih ayın 1'ine, ikincisi ayın son gününe (içinde bulunulan ayda düne) gelir">Ay: <select id="krAySec"><option value="">—</option></select></label>
+            <label>Yıl: <select id="krYilSec"></select></label>
             <label>Lokasyon: <select id="krLok"><option>Osmaniye</option><option>Aydın</option><option>Afyon</option><option>Gaziantep</option></select></label>
             <button class="btn primary" id="krGetir">Getir</button>
             <input type="text" id="krAra" placeholder="Ara (ad, sicil)…" style="min-width:200px;">
@@ -11270,8 +11272,31 @@ function krSayfasi(){
   const b = document.getElementById('krBas'), e = document.getElementById('krSon');
   const dun = ykTarihEkle(ykTarih(new Date()), -1);
   if (!e.value) e.value = ykTarihToIso(dun);
-  if (!b.value) b.value = ykTarihToIso('01' + dun.slice(2));
+  if (!b.value){
+    b.value = ykTarihToIso('01' + dun.slice(2));
+    document.getElementById('krAySec').value = String(Number(dun.slice(3, 5)));
+    document.getElementById('krYilSec').value = dun.slice(6);
+  }
 }
+// Tarih kısayolları: Günlük Veri'dekinin aynısı — Dün · Ay / Yıl (ay seçilince ayın 1'i → son günü; içinde bulunulan ayda düne kadar)
+(function(){
+  const ay = document.getElementById('krAySec'), yil = document.getElementById('krYilSec'), bugun = new Date();
+  ay.innerHTML = '<option value="">—</option>' + YK_AYLAR.map((a, i) => `<option value="${i + 1}">${a.charAt(0) + a.slice(1).toLocaleLowerCase('tr-TR')}</option>`).join('');
+  for (let y = bugun.getFullYear(); y >= 2026; y--) yil.insertAdjacentHTML('beforeend', `<option>${y}</option>`);
+  const dun = () => { const d = new Date(); d.setDate(d.getDate() - 1); return d; };
+  const uygula = () => {
+    const a = Number(ay.value), y = Number(yil.value); if (!a || !y) return;
+    const iki = n => String(n).padStart(2, '0'), sonGun = new Date(y, a, 0).getDate(), d = dun();
+    const buAy = y === bugun.getFullYear() && a === bugun.getMonth() + 1;
+    document.getElementById('krBas').value = `${y}-${iki(a)}-01`;
+    document.getElementById('krSon').value = buAy ? ykTarihToIso(ykTarih(d)) : `${y}-${iki(a)}-${iki(sonGun)}`;
+  };
+  ay.addEventListener('change', uygula); yil.addEventListener('change', uygula);
+  document.getElementById('krDunBtn').addEventListener('click', () => {
+    const t = ykTarihToIso(ykTarih(dun()));
+    document.getElementById('krBas').value = t; document.getElementById('krSon').value = t; ay.value = '';
+  });
+})();
 // Saf hesap: köpük satırları + (Osmaniye) arşiv kişileri → tablo modeli
 function krModel(kopuk, arsiv, lok, t1, t2){
   const a = ykSira(t1), z = ykSira(t2), L = ykAnahtar(lok);

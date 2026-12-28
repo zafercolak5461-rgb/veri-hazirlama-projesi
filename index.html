@@ -8,10 +8,16 @@
    YETKİLENDİRME > AYARLAR > "Görünüm" satırından okunur. Varsayılan = beyaz. */
 (function(){ var g = null; try { g = localStorage.getItem('alo144-gorunum'); } catch(e){}
   if (g !== 'Varsayılan (2)') document.documentElement.classList.add('gorunum-beyaz'); })();
+/* YALNIZ GÜNLÜK TABLO (28.12.2026) - index.html?sayfa=gunluk-tablo linkiyle açılınca menü ve diğer sayfalar yoktur,
+   girişte yalnız okuma izni istenir; YETKİLENDİRME ve proje ayarları okunmaz (kişinin o tablolara erişimi gerekmez). */
+(function(){ var q = new URLSearchParams(location.search);
+  window.__tekGt = q.get('sayfa') === 'gunluk-tablo' && q.get('panel') !== '1';
+  if (window.__tekGt){ document.documentElement.classList.add('tek-gt', 'gorunum-beyaz'); } })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <title>Veri Hazırlama Projesi</title>
+<script>if (window.__tekGt) document.title = 'Günlük Tablo';</script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
@@ -153,6 +159,7 @@
   table.prev td.warn-cell{ background:rgba(214,66,60,0.14); color:var(--danger); font-weight:600; cursor:help; }
   .prev-wrap{ max-height:460px; overflow:auto; border:1px solid var(--line); border-radius:8px; }
 
+  html.tek-gt .sidebar, html.tek-gt .tek-gt-gizle, html.tek-gt .yk-alt:not(#yk-gt){ display:none !important; }
   .signin-gate{ display:flex; align-items:center; justify-content:center; min-height:60vh; flex-direction:column; gap:16px; }
   .empty{ color:var(--dim2); font-style:italic; padding:20px; text-align:center; }
 
@@ -907,7 +914,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           <div id="gtUyari" class="status warn"></div>
           <div class="hint gt-renkler" style="margin:10px 0 8px;">Günün kutuları:<span style="background:#E2F0D9;"></span>bakanlık dosyasından<span style="background:#FFF3CD;"></span>dosyada yok, yaz<span style="background:#fff;"></span><b>kalın</b> = elle girildi. Enter ile sonraki kutuya geçer. Hücrenin üstüne gelince kaynağı görünür.</div>
           <div class="prev-wrap" id="gtTabloWrap" style="max-height:none; overflow:auto;"></div>
-          <div class="hint" style="margin:12px 0 0;">Satırlar, bakanlık dosyasındaki satır adları, hesap türü ve Yüzde sütununun paydası menüdeki <b>Günlük Tablo Ayarları</b> sayfasından değiştirilir.</div>
+          <div class="hint tek-gt-gizle" style="margin:12px 0 0;">Satırlar, bakanlık dosyasındaki satır adları, hesap türü ve Yüzde sütununun paydası menüdeki <b>Günlük Tablo Ayarları</b> sayfasından değiştirilir.</div>
         </div>
       </div>
 
@@ -1327,7 +1334,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
 // ===== SABİTLER =====
 // ============================================================================
 const CLIENT_ID = '334728137950-afbqqtqobh5us03roshseevqh43a4853.apps.googleusercontent.com';
-const SCOPES = 'https://www.googleapis.com/auth/spreadsheets email';
+const SCOPES = window.__tekGt ? 'https://www.googleapis.com/auth/spreadsheets.readonly email' : 'https://www.googleapis.com/auth/spreadsheets email';
 // Yetkilendirme, ALO-144/Personel Karnesi ile AYNI dosyayı kullanır — bu dashboard için
 // sadece "VERİ HAZIRLAMA" adında AYRI bir sekme eklenir, dosyanın kendisi paylaşılıyor olmalı.
 const AUTH_SHEET_ID = '1PfYdeuiGvuHbHsCx5PTcApepdwdjY-2C491cufssQhU';
@@ -2999,6 +3006,7 @@ async function authFetch(url, options){
     const ra = parseFloat(res.headers.get('Retry-After'));
     await new Promise(x => setTimeout(x, !isNaN(ra) && ra > 0 ? ra * 1000 : Math.min(2000 * Math.pow(2, deneme - 1), 20000)));
   }
+  if (res.status === 401 && window.__tekGt) tekGtOturumBitti();
   if (!res.ok){
     const bodyText = await res.text();
     throw new Error(`Sheets API hatası (${res.status}): ${bodyText.slice(0, 300)}`);
@@ -3101,7 +3109,24 @@ async function gorunumOku(){
   } catch(e){ return null; }
 }
 
+// Yalnız Günlük Tablo linki: giriş sonrası doğrudan tablo açılır; başka hiçbir tablo okunmaz, işlem günlüğüne kayıt gitmez.
+async function tekGtGiris(){
+  document.getElementById('signinGate').style.display = 'none';
+  document.getElementById('signinStatus').textContent = '';
+  document.getElementById('page-yoklama').style.display = 'block';
+  document.getElementById('yk-gt').style.display = 'block';
+  if (gt) gtGetirKilitli(); else gtSayfasi();   // oturum yenilendiyse seçili gün yeniden okunur
+  try { currentUserDisplayName = (await authFetch('https://www.googleapis.com/oauth2/v3/userinfo')).email || ''; } catch(e){}
+}
+function tekGtOturumBitti(){
+  document.getElementById('page-yoklama').style.display = 'none';
+  document.getElementById('signinGate').style.display = '';
+  const el = document.getElementById('signinStatus');
+  el.textContent = 'Oturumun süresi doldu; yeniden giriş yap. Yazdığın rakamlar duruyor.'; el.className = 'status warn';
+}
+
 function onSignedIn(){
+  if (window.__tekGt){ tekGtGiris(); return; }
   gorunumOku().then(g => { if (g) gorunumUygula(g); });
   document.getElementById('signinGate').style.display = 'none';
   document.getElementById('sidebarFooter').textContent = 'Oturum açık';

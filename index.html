@@ -180,6 +180,18 @@
   table.prev td.sayi, table.prev th.sayi{ text-align:right; }
   table.prev tr.toplam td{ font-weight:700; background:var(--panel2); }
   .kr-wrap table.prev{ margin-top:0; width:auto; }
+  .gl-wrap{ overflow:auto; max-height:70vh; }
+  .gl-wrap table.prev{ margin-top:0; width:auto; }
+  .gl-wrap table.prev th{ z-index:2; }
+  .gl-wrap table.prev th:first-child, .gl-wrap table.prev td:first-child{ position:sticky; left:0; z-index:1; }
+  .gl-wrap table.prev th:first-child{ z-index:3; }
+  #yk-gl .row label, #yk-gl .row{ font-size:13px; }
+  .gl-yan{ display:flex; gap:20px; flex-wrap:wrap; align-items:flex-start; margin-top:12px; }
+  .gl-yan h3, #gl-izin h3{ font-size:14px; margin:0 0 8px; }
+  .gl-gun{ display:inline-flex; align-items:center; gap:4px; background:#E2EFDA; color:#1B2333; border-radius:6px; padding:1px 4px 1px 8px; margin:1px 6px 1px 0; }
+  .gl-gun button{ border:none; background:none; cursor:pointer; font-size:12px; color:#6B7280; padding:2px 4px; }
+  .gl-gun button:hover{ color:var(--danger); }
+  .gl-gun.haric{ background:#F3F4F6; color:#9CA3AF; text-decoration:line-through; }
   .kr-wrap table.prev th{ cursor:pointer; z-index:2; }
   .kr-wrap table.prev th:first-child, .kr-wrap table.prev td:first-child{ position:sticky; left:0; z-index:1; }
   .kr-wrap table.prev th:first-child{ z-index:3; }
@@ -1018,6 +1030,43 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <button class="btn" id="krExcelBtn" title="Seçilen her lokasyon ayrı sayfada">⬇ Excel'e Aktar</button>
           </div>
           <div class="prev-wrap kr-wrap" style="max-height:70vh;" id="krTabloWrap"></div>
+        </div>
+      </div>
+
+      <!-- ===== GEÇ LOGİN VE SAATLİK İZİN (30.12.2026) ===== -->
+      <div id="yk-gl" class="yk-alt" style="display:none;">
+        <div class="page-title">Geç Login ve Saatlik İzin</div>
+        <div class="card">
+          <div class="row">
+            <label>Tarih: <input type="date" id="glBas"> – <input type="date" id="glSon"></label>
+            <label>Ay: <select id="glAySec"></select></label>
+            <label>Yıl: <select id="glYilSec"></select></label>
+            <button class="btn primary" id="glGetirBtn">Getir</button>
+            <span style="font-size:13px;">Takım lideri <span class="gv-gun-dd" data-ykms="gltakim"><button type="button" class="gv-gun-btn" style="min-width:180px;"></button><span class="yk-ms-x" title="Seçimi kaldır">✕</span><div class="gv-gun-liste" hidden></div></span></span>
+            <span style="font-size:13px;">Personel <span class="gv-gun-dd" data-ykms="glpersonel"><button type="button" class="gv-gun-btn" style="min-width:200px;"></button><span class="yk-ms-x" title="Seçimi kaldır">✕</span><div class="gv-gun-liste" hidden></div></span></span>
+            <button class="btn" id="glExcelBtn">⬇ Excel'e Aktar</button>
+          </div>
+          <div id="glDurum" class="status" style="margin:8px 0 0;"></div>
+          <div class="yk-sekmeler" style="margin-top:14px;">
+            <button class="yk-sekme aktif" data-glsekme="gec">Geç Login</button>
+            <button class="yk-sekme" data-glsekme="izin">Saatlik İzin</button>
+            <button class="yk-sekme" data-glsekme="ayar">Ayarlar</button>
+          </div>
+          <div id="gl-gec"><div class="gl-yan">
+            <div><h3>Kayıtlar</h3><div class="gl-wrap"><table class="prev" id="glGecTablo"></table></div></div>
+            <div><h3>Kişi Toplamı</h3><div class="gl-wrap"><table class="prev" id="glGecToplam"></table></div></div>
+          </div></div>
+          <div id="gl-izin" style="display:none;">
+            <div id="glIzinOzet" style="margin:12px 0 8px;font-size:13px;"></div>
+            <div class="gl-wrap"><table class="prev" id="glIzinTablo"></table></div>
+            <h3 style="margin-top:20px;">Tamamlama Günleri</h3>
+            <div class="gl-wrap"><table class="prev" id="glTamTablo"></table></div>
+          </div>
+          <div id="gl-ayar" style="display:none;margin-top:14px;">
+            <div class="row"><label title="Erken giriş ya da geç çıkış bu süreden kısaysa tamamlama sayılmaz">En az tamamlama süresi (dk): <input type="number" id="glEnAz" min="0" step="1" value="10" style="width:70px;"></label></div>
+            <div class="row" style="margin-top:8px;"><label title="Ay içindeki kalan bu süreyi aşmıyorsa tamamlandı sayılır">Eksik sayılmayan kalan (dk): <input type="number" id="glTol" min="0" step="1" value="0" style="width:70px;"></label></div>
+            <div class="row" style="margin-top:12px;"><button class="btn ok" id="glAyarKaydet">💾 Kaydet</button><span id="glAyarDurum" class="status" style="margin:0;"></span></div>
+          </div>
         </div>
       </div>
 
@@ -3471,6 +3520,8 @@ function renderSidebar(){
       `<div class="nav-item${ykAktifSayfa === s.id ? ' active' : ''}" data-yoklama="${s.id}" data-ikon="${s.svg}"><span class="nav-icon">${s.ikon}</span><span class="nav-ikon">${gorunumIkon(s.svg)}</span> ${s.ad}</div>`).join('');
     html += '<div class="nav-grup">Günlük Veri</div>' + GV_SAYFALAR.map(s =>
       `<div class="nav-item${ykAktifSayfa === s.id ? ' active' : ''}" data-yoklama="${s.id}" data-ikon="${s.svg}"><span class="nav-icon">${s.ikon}</span><span class="nav-ikon">${gorunumIkon(s.svg)}</span> ${s.ad}</div>`).join('');
+    html += '<div class="nav-grup">Takip</div>' + GL_SAYFALAR.map(s =>
+      `<div class="nav-item${ykAktifSayfa === s.id ? ' active' : ''}" data-yoklama="${s.id}" data-ikon="${s.svg}"><span class="nav-icon">${s.ikon}</span><span class="nav-ikon">${gorunumIkon(s.svg)}</span> ${s.ad}</div>`).join('');
     html += '<div class="nav-grup">Köpük Çağrı</div>' + KP_SAYFALAR.map(s =>
       `<div class="nav-item${ykAktifSayfa === s.id ? ' active' : ''}" data-yoklama="${s.id}" data-ikon="${s.svg}"><span class="nav-icon">${s.ikon}</span><span class="nav-ikon">${gorunumIkon(s.svg)}</span> ${s.ad}</div>`).join('');
   }
@@ -5582,7 +5633,7 @@ function ykHesapla(ayar, tarih, planGun, driveGun, giris, manuel, elleGiris, sin
   const gec = kisiler.filter(k => k.geldi && k.gercekVardiya && k.login)
     .map(k => ({ k, sn: ykGecikmeSn(k.gercekVardiya, k.login) }))
     .filter(x => x.sn != null && x.sn >= ayar.tolerans * 60)
-    .map(x => ({ sicil: x.k.sicil, ad: x.k.ad, takim: x.k.takim, vardiya: x.k.gercekVardiya, login: x.k.login, dk: Math.floor(x.sn / 60) }))
+    .map(x => ({ sicil: x.k.sicil, ad: x.k.ad, takim: x.k.takim, vardiya: x.k.gercekVardiya, login: x.k.login, dk: Math.round(x.sn / 60) }))   // dakika Günlük Veri'deki gibi yuvarlanır (30.12.2026)
     .sort((a, b) => b.dk - a.dk || a.ad.localeCompare(b.ad, 'tr'));
   const sebepsiz = kisiler.filter(k => k.exAciklama === 'SEBEP YOK');
   // Uyarılar
@@ -5872,7 +5923,7 @@ function ykSayfaAc(id){
   document.getElementById('page-project').style.display = 'none';
   document.getElementById('page-auth').style.display = 'none';
   document.getElementById('page-yoklama').style.display = 'block';
-  YK_SAYFALAR.concat(GV_SAYFALAR, KP_SAYFALAR, RO_SAYFALAR).forEach(s => { document.getElementById('yk-' + s.id).style.display = s.id === id ? 'block' : 'none'; });
+  YK_SAYFALAR.concat(GV_SAYFALAR, GL_SAYFALAR, KP_SAYFALAR, RO_SAYFALAR).forEach(s => { document.getElementById('yk-' + s.id).style.display = s.id === id ? 'block' : 'none'; });
   if (id === 'plan') ykPlanSayfasi();
   if (id === 'personel') ykPersonelSayfasi();
   if (id === 'ayar') ykAyarSayfasi();
@@ -5882,6 +5933,7 @@ function ykSayfaAc(id){
   if (id === 'kopuk') kpSayfasi();
   if (id === 'kopukper') kpPerSayfasi();
   if (id === 'kopukrap') krSayfasi();
+  if (id === 'gl') glSayfasi();
   if (id === 'rokil') kilSayfasi();
   if (id === 'ro') roSayfasi();
   if (id === 'rosab') roSablonSayfasi();
@@ -6900,7 +6952,7 @@ function ykMsCiz(ad){
   kap.classList.toggle('secili', o.secili.size > 0);
   const ara = (lst.querySelector('input[type=search]') || {}).value || '';
   const q = ykAnahtar(ara);
-  lst.innerHTML = (o.ogeler.length > 12 || ad === 'vardiya' ? `<input type="search" placeholder="ara…" value="${ykEsc(ara)}" style="width:100%;margin-bottom:4px;">` : '') +
+  lst.innerHTML = (o.ogeler.length > 12 || ad === 'vardiya' || /^gl/.test(ad) ? `<input type="search" placeholder="ara…" value="${ykEsc(ara)}" style="width:100%;margin-bottom:4px;">` : '') +
     `<div class="gv-gun-oge${!o.secili.size ? ' aktif' : ''}" data-ykmsv="__tum"><input type="checkbox" tabindex="-1"${!o.secili.size ? ' checked' : ''}>${ykEsc(o.bosYazi)}</div><div class="gv-gun-ayrac"></div>` +
     o.ogeler.filter(x => !q || ykAnahtar(x.ad).includes(q)).map(x => `<div class="gv-gun-oge${o.secili.has(x.v) ? ' aktif' : ''}" data-ykmsv="${ykEsc(x.v)}"><input type="checkbox" tabindex="-1"${o.secili.has(x.v) ? ' checked' : ''}>${ykEsc(x.ad)}</div>`).join('') +
     (ad === 'vardiya' && !o.ogeler.length ? '<div class="soluk" style="padding:4px 8px;">Vardiyalar, Listeyi Hazırla’dan sonra gelir.</div>' : '');
@@ -6940,7 +6992,7 @@ function ykSlPersonelSecici(){
   const kisiler = ykAyar.personel.filter(p => !tk.size || tk.has(ykAnahtar(p.takim))).slice().sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
   ykMsKur('personel', kisiler.map(p => ({ v: p.sicil, ad: p.ad.toLocaleUpperCase('tr-TR') })), 'Tüm personel');
 }
-function ykSlSecimDegisti(ad){ if (ad === 'takim') ykSlPersonelSecici(); ykSlCiz(); }
+function ykSlSecimDegisti(ad){ if (/^gl/.test(ad)){ glCiz(); return; } if (ad === 'takim') ykSlPersonelSecici(); ykSlCiz(); }
 
 let ykSl = null;   // { bas, son, gunler:[t], kayitlar:[{t, sicil, ad, takim, sebep}] }
 document.getElementById('ykSlHazirlaBtn').addEventListener('click', async () => {
@@ -7845,6 +7897,7 @@ document.addEventListener('focusout', e => {
 const GV_TAB = 'GÜNLÜK VERİ SÜTUNLAR';
 const RO_SAYFALAR = [ { id:'rokil', ad:'Rapor Kılavuzu', ikon:'📖', svg:'kitap' }, { id:'roex', ad:'Excel Oluştur', ikon:'📥', svg:'yukle' }, { id:'ro', ad:'Rapor Al', ikon:'🏭', svg:'dosya' }, { id:'rosab', ad:'Şablonlar', ikon:'▦', svg:'tablo' }, { id:'rokat', ad:'Veri Kataloğu', ikon:'🗂', svg:'klasor' }, { id:'roayar', ad:'Rapor Kaynakları', ikon:'⚙', svg:'ayar' } ];   // Rapor Oluşturucu (en alttaki script) — yalnız userPerms.raporOlusturucu
 const KP_SAYFALAR = [ { id:'kopuk', ad:'Köpük Çağrı', ikon:'☎', svg:'telefon' }, { id:'kopukper', ad:'Köpük Personel Listesi', ikon:'👥', svg:'kisiler' }, { id:'kopukrap', ad:'Personel Köpük', ikon:'📊', svg:'grafik' } ];   // Köpük Çağrı bölümü (en alttaki script)
+const GL_SAYFALAR = [ { id:'gl', ad:'Geç Login ve Saatlik İzin', ikon:'🕘', svg:'saat' } ];   // performansa giden aylık takip (30.12.2026); kodu dosyanın sonunda
 const GV_SAYFALAR = [
   { id:'gv',     ad:'Günlük Veri Hazırlama', ikon:'📊', svg:'grafik' },
   { id:'gvayar', ad:'Günlük Veri Ayarları',  ikon:'⚙',  svg:'ayar' },
@@ -10155,7 +10208,7 @@ document.getElementById('kilListe').addEventListener('click', e => {
     giris: '#signinGate',
     oge: '#navList .nav-item',
     id: el => el.dataset.proje ? 'proje:' + el.dataset.proje : (el.dataset.yoklama ? 'yoklama:' + el.dataset.yoklama : (el.dataset.auth ? 'auth' : '')),
-    grup: el => el.dataset.auth ? 'Yönetim' : (el.dataset.yoklama ? (GV_SAYFALAR.some(s => s.id === el.dataset.yoklama) ? 'Günlük Veri' : (KP_SAYFALAR.some(s => s.id === el.dataset.yoklama) ? 'Köpük Çağrı' : (RO_SAYFALAR.some(s => s.id === el.dataset.yoklama) ? 'Rapor Oluşturucu' : 'Yoklama'))) : 'Projeler'),
+    grup: el => el.dataset.auth ? 'Yönetim' : (el.dataset.yoklama ? (GV_SAYFALAR.some(s => s.id === el.dataset.yoklama) ? 'Günlük Veri' : GL_SAYFALAR.some(s => s.id === el.dataset.yoklama) ? 'Takip' : (KP_SAYFALAR.some(s => s.id === el.dataset.yoklama) ? 'Köpük Çağrı' : (RO_SAYFALAR.some(s => s.id === el.dataset.yoklama) ? 'Rapor Oluşturucu' : 'Yoklama'))) : 'Projeler'),
     yazmaPanelden: true,                              // yazma istekleri panelden izinle (authFetch)
     oturum: (token, ilk) => {
       accessToken = token;
@@ -16186,6 +16239,316 @@ document.getElementById('exKayitli').addEventListener('change', () => { const v 
 document.getElementById('exKayitliAc').addEventListener('click', exKayitliAc);
 document.getElementById('exKayitliKaydet').addEventListener('click', exKayitliKaydet);
 document.getElementById('exKayitliSil').addEventListener('click', exKayitliSil);
+</script>
+<script>
+// ============================================================================
+// GEÇ LOGİN VE SAATLİK İZİN (30.12.2026, Zafer) — performansa giden aylık takip. Günlük Veri'den ayrı sayfadır; o sayfaya dokunmaz.
+// Yeni veri girişi yoktur, var olanlar okunur:
+//   giriş / son çıkış / Toplam Mola → GÜNLÜK VERİ ARŞİVİ · vardiya → Drive VARDİYA (boşsa Haftalık Plan) ·
+//   takım lideri → o ayın VARDİYA sekmesi (Takım), yoksa Yoklama Personel Listesi ·
+//   "Kullandı" (saatlik izin) ve "Geç değil" → GÜNLÜK VERİ NOTLAR · geç login durumu → Yoklama GEÇ GİRİŞ.
+// Saatlik izin kuralları (Zafer): izin yalnız kullanıldığı ay içinde, parça parça tamamlanabilir; birkaç dakikalık erken giriş / geç
+// çıkış tamamlama sayılmaz (en az süre AYARLAR'da, 10 dk); tamamlanan süre kadar kesilen mola geri kullanılır.
+// Sayılması istenmeyen gün NOTLAR'a "Tamamlama Sayılmaz" türüyle yazılır (bu sayfadaki ✕).
+// ============================================================================
+const GL_AYAR = { enAz:'Saatlik İzin Tamamlama En Az Süre (dk)', tol:'Saatlik İzin Eksik Sayılmayan Kalan (dk)' };
+const GL_VARS = { enAz:10, tol:0 };
+const GL_NOT = 'Tamamlama Sayılmaz', GL_SISTEM = 'Sistem Sorunu';
+const GL_LISTE_SUT = ['Tarih', 'Sicil', 'Ad Soyad', 'Takım Lideri', 'Vardiya', 'Giriş', 'Durum', 'Dakika'];
+let glAyar = Object.assign({}, GL_VARS), glVeri = null, glSekme = 'gec', glNo = 0;
+const glEl = id => document.getElementById(id);
+const glHm = sn => ykIki(Math.floor(sn / 3600) % 24) + ':' + ykIki(Math.floor(sn % 3600 / 60));
+const glAyKey = t => t.slice(6) + '-' + t.slice(3, 5);
+const glAyAd = k => { const a = YK_AYLAR[+k.slice(5) - 1]; return a.charAt(0) + a.slice(1).toLocaleLowerCase('tr-TR') + ' ' + k.slice(0, 4); };
+const glBuyuk = v => String(v || '').trim().replace(/\s+/g, ' ').toLocaleUpperCase('tr-TR');
+function glAyarKur(rows){
+  const m = new Map((rows || []).slice(1).filter(r => r && r[0]).map(r => [ykAnahtar(r[0]), r[1]]));
+  const al = k => { const n = gvSayi(m.get(ykAnahtar(GL_AYAR[k]))); return n == null || n < 0 ? GL_VARS[k] : n; };
+  return { enAz: al('enAz'), tol: al('tol') };
+}
+// ---------- Hesap (saf) ----------
+// Bir günün vardiya dışı çalışması: { erken, gec } saniye. 00:00 vardiyasında önceki akşamın girişi erken giriş sayılır.
+function glFazla(vardiya, giris, cikis){
+  const vs = gvVardiyaBasSure(vardiya), g = gvSaatSn(giris), c = gvSaatSn(cikis);
+  if (!vs) return { erken:0, gec:0 };
+  const g2 = g == null ? null : (vs.bas === 0 && g >= 12 * 3600 ? g - 86400 : g);
+  return { erken: g2 == null ? 0 : vs.bas - g2, gec: c == null ? 0 : c - Math.min(vs.bas + vs.sure, 86400) };
+}
+// Kişinin bir aydaki izinleri + günleri → tamamlama dağıtımı. İzinler eskiden yeniye kapatılır; izinden önceki gün o izne sayılmaz.
+// izinler: [{ tarih, aralik, dk }] · gunler: [{ tarih, erken, gec, ... }] · haric: Set(tarih)
+function glDagit(izinler, gunler, haric, ayar){
+  const iz = izinler.map(x => Object.assign({}, x, { tamam:0 })).sort((a, b) => ykSira(a.tarih) - ykSira(b.tarih) || a.aralik.localeCompare(b.aralik));
+  const ilk = iz.length ? ykSira(iz[0].tarih) : Infinity, esik = Math.max(0, ayar.enAz) * 60, gun = [];
+  gunler.slice().sort((a, b) => ykSira(a.tarih) - ykSira(b.tarih)).forEach(g => {
+    if (ykSira(g.tarih) < ilk) return;
+    const say = sn => sn > 0 && sn >= esik ? Math.round(sn / 60) : 0;
+    const e = say(g.erken), c = say(g.gec); if (!(e + c)) return;
+    const h = haric.has(g.tarih); let kalan = h ? 0 : e + c;
+    iz.forEach(x => { if (!kalan || ykSira(x.tarih) > ykSira(g.tarih)) return; const n = Math.min(kalan, x.dk - x.tamam); x.tamam += n; kalan -= n; });
+    gun.push(Object.assign({}, g, { erkenDk:e, gecDk:c, haric:h, sayilan: h ? 0 : e + c - kalan }));
+  });
+  const izin = iz.reduce((t, x) => t + x.dk, 0), tamam = iz.reduce((t, x) => t + x.tamam, 0), fark = izin - tamam, kalan = fark <= ayar.tol ? 0 : fark;
+  iz.forEach(x => { x.eksik = kalan ? x.dk - x.tamam : 0; });
+  return { izinler: iz, gunler: gun, izin, tamam, kalan };
+}
+const glDurumAd = (tamam, eksik) => !eksik ? 'TAMAMLADI' : tamam ? 'KISMEN TAMAMLADI' : 'TAMAMLAMADI';
+// ---------- Okuma ----------
+async function glOku(t1, t2){
+  const { ayar } = await gvAyarlariOku();
+  const oku = async a => { try { return (await ykOku([a]))[0]; } catch(e){ if (/Unable to parse range|400/.test(e.message)) return []; throw e; } };
+  // Tamamlama ayın tamamına bakar: aralık ay ortasından başlasa da aylar baştan sona okunur
+  const a1 = '01' + t1.slice(2), sonGun = new Date(+t2.slice(6), +t2.slice(3, 5), 0).getDate(), a2 = ykIki(sonGun) + t2.slice(2);
+  const [plan, notlar, gecRows, ayarRows, arsiv] = await Promise.all([ykPlanlariOku(), oku(`'${GV_NOT_TAB}'!A1:G10000`), oku(`'${YK_TAB.gec}'!A1:K20000`), oku(`'${YK_TAB.ayar}'!A1:B100`), gvArsivOku(a1, a2)]);
+  const aylar = []; for (let y = +a1.slice(6), m = +a1.slice(3, 5); y * 100 + m <= +a2.slice(6) * 100 + +a2.slice(3, 5); m === 12 ? (y++, m = 1) : m++) aylar.push(`${y}-${ykIki(m)}`);
+  // O ayın VARDİYA sekmesinden kişi adı ve takım lideri
+  const kisi = new Map(), pl = new Map(ayar.personel.map(p => [p.sicil, p])), uyari = [];
+  for (const k of aylar){
+    const sekme = `${YK_AYLAR[+k.slice(5) - 1]}-${k.slice(0, 4)}`;
+    try {
+      const rows = await getSheetValues(VARDIYA_SHEET_ID, `'${sekme}'!A1:D400`), bas = rows[0] || [];
+      const cs = ykSutun(bas, 'Sicil'), ca = ykSutun(bas, 'Personel'), ct = ykSutun(bas, 'Takım');
+      rows.slice(1).forEach(r => { const s = String(r[cs] || '').trim(); if (s) kisi.set(k + '|' + s, { ad: glBuyuk(r[ca]), takim: glBuyuk(r[ct]) }); });
+    } catch(e){ uyari.push(`VARDİYA › ${sekme} okunamadı (${e.message}); takım liderleri Personel Listesi'nden alındı.`); }
+  }
+  const kim = (t, s, ad) => { const v = kisi.get(glAyKey(t) + '|' + s) || {}, p = pl.get(s) || {}; return { ad: v.ad || glBuyuk(p.ad || ad) || s, takim: v.takim || glBuyuk(p.takim) }; };
+  // Notlar
+  const gecDegil = new Set(), haric = new Map(), izin = new Map();   // izin / haric: ay|sicil →
+  notlar.slice(1).forEach(r => {
+    const t = ykTarih(r && r[0]), s = String((r && r[1]) || '').trim(), v = String((r && r[4]) || '').trim(); if (!t || !s || !v) return;
+    const tur = ykAnahtar(r[3]), k = glAyKey(t) + '|' + s;
+    if (tur === ykAnahtar(GV_NOT_TUR.gecDegil)) gecDegil.add(t + '|' + s);
+    else if (tur === ykAnahtar(GL_NOT)){ if (!haric.has(k)) haric.set(k, new Set()); haric.get(k).add(t); }
+    else if (tur === ykAnahtar(GV_NOT_TUR.saatlik)){
+      const m = v.match(/^(\S+)\s+(\d{2}:\d{2}-\d{2}:\d{2})$/); if (!m || ykAnahtar(m[1]) !== 'KULLANDI') return;
+      if (!izin.has(k)) izin.set(k, []);
+      if (!izin.get(k).some(x => x.tarih === t && x.aralik === m[2])) izin.get(k).push({ tarih: t, aralik: m[2], dk: Math.round(gvAralikSn(m[2]) / 60), sicil: s, adHam: r[2] });
+    }
+  });
+  const yokGec = new Map();   // Yoklama'da kaydedilen geç girişler: tarih|sicil → { durum, ... }
+  gecRows.slice(1).forEach(r => { const t = ykTarih(r && r[0]), s = String((r && r[1]) || '').trim(); if (t && s) yokGec.set(t + '|' + s, { t, s, ad: r[2], vardiya: ykVardiya(r[3]), giris: ykSaat(r[4]), durum: String(r[6] || '').trim() }); });
+  // Günler
+  // Giriş sütunu: geç giriş kuralının sütunu; kural yoksa Detaylı Durum › Giriş Saati alan sütun
+  const gs = gvGecSutun() || gvSutunlar.find(x => ykAnahtar(x.alan) === ykAnahtar('Giriş Saati')) || null;
+  if (!gs) throw new Error('Günlük Veri Ayarları\'nda giriş saati sütunu bulunamadı.');
+  const ana = ayar.gecDurumlar[0] || 'Geç Login', drv = {}, gunM = new Map(), gec = [];
+  const mk = gvKosullar.find(r => ykAnahtar(r.kosul) === 'İZNE GÖRE BÜYÜKTÜR');
+  const gecEkle = (t, s, ad, vardiya, giris, dk) => {
+    const y = yokGec.get(t + '|' + s), mazeret = y && y.durum && ykAnahtar(y.durum) !== ykAnahtar(ana);
+    const durum = mazeret ? y.durum : gecDegil.has(t + '|' + s) ? GL_SISTEM : ana;
+    gec.push(Object.assign({ tarih: t, sicil: s, vardiya, giris: ykSaat(giris), gecikme: dk, durum, dk: durum === ana ? dk : 0 }, kim(t, s, ad)));
+  };
+  for (const t of [...arsiv.keys()].sort((a, b) => ykSira(a) - ykSira(b))){
+    let hp = null; for (const [, w] of plan.planlar) if (w.has(t)){ hp = w.get(t); break; }
+    const pg = ykVardiyaBirlestir(await ykDriveGun(t, drv), hp) || new Map();
+    if (ykDriveHata.get(t)) uyari.push(`${t}: Drive VARDİYA okunamadı (${ykDriveHata.get(t)}).`);
+    arsiv.get(t).forEach(k => {
+      if (k.yok) return;
+      const vardiya = ykVardiya(pg.get(k.sicil)); if (!vardiya) return;
+      const giris = gs ? k.degerler[gs.baslik] : '', key = glAyKey(t) + '|' + k.sicil;
+      if (izin.has(key)){
+        if (!gunM.has(key)) gunM.set(key, []);
+        gunM.get(key).push(Object.assign({ tarih: t, vardiya, giris: ykSaat(giris), cikis: ykSaat(k.sonCikis), mola: mk ? gvSayi(k.degerler[mk.sutun]) : null }, glFazla(vardiya, giris, k.sonCikis)));
+      }
+      if (ykSira(t) < ykSira(t1) || ykSira(t) > ykSira(t2)) return;
+      const dk = gvGecDk({ vardiya }, giris); if (dk == null) return;
+      // Vardiya başında saatlik izin kullanan geç giriş sayılmaz (Günlük Veri'deki kuralla aynı)
+      const bas = vardiya.slice(0, 5); if ((izin.get(key) || []).some(x => x.tarih === t && x.aralik.slice(0, 5) === bas)) return;
+      gecEkle(t, k.sicil, k.ad, vardiya, giris, dk);
+    });
+  }
+  // Arşivi henüz hazırlanmamış günler (ör. bugün): Yoklama'da kaydedilen geç girişler; dakika aynı kuralla yeniden hesaplanır
+  yokGec.forEach(y => { if (arsiv.has(y.t) || ykSira(y.t) < ykSira(t1) || ykSira(y.t) > ykSira(t2)) return; const dk = gvGecDk({ vardiya: y.vardiya }, y.giris); if (dk != null) gecEkle(y.t, y.s, y.ad, y.vardiya, y.giris, dk); });
+  gec.sort((a, b) => ykSira(a.tarih) - ykSira(b.tarih) || a.ad.localeCompare(b.ad, 'tr'));
+  const dun = ykTarihEkle(ykTarih(new Date()), -1), eksik = [];
+  for (let t = t1; ykSira(t) <= Math.min(ykSira(t2), ykSira(dun)); t = ykTarihEkle(t, 1)) if (!arsiv.has(t)) eksik.push(t);
+  const ay = glAyarKur(ayarRows);
+  const limit = mk ? gvKuralSayi(mk.d1) : null, molaDk = mk ? gvKuralSayi(mk.d2) : null;
+  return { t1, t2, gec, izin, haric, gunM, kim, ayar: ay, uyari, eksik, limit, molaDk };
+}
+// Saatlik izin kişi-ay satırları (aralıkta izni olanlar)
+function glIzinSatirlari(){
+  const V = glVeri, out = [];
+  V.izin.forEach((l, k) => {
+    const ay = k.slice(0, 7), sicil = k.slice(8);
+    const h = glDagit(l, V.gunM.get(k) || [], V.haric.get(k) || new Set(), glAyar);
+    h.izinler = h.izinler.filter(x => ykSira(x.tarih) >= ykSira(V.t1) && ykSira(x.tarih) <= ykSira(V.t2)); if (!h.izinler.length) return;
+    const son = h.izinler[h.izinler.length - 1];
+    const dkTop = (d, t) => h.gunler.filter(g => g.tarih === t).reduce((a, g) => a + g.sayilan, 0);
+    const izinDk = t => l.filter(x => x.tarih === t).reduce((a, x) => a + x.dk, 0);
+    // Mola hakkı: sınır − o gün kullanılan izin × (14 dk/saat) + o gün tamamlanan × (14 dk/saat)
+    const hak = t => V.limit == null || V.molaDk == null ? null : V.limit - izinDk(t) * V.molaDk + dkTop(0, t) * V.molaDk;
+    h.gunler.forEach(g => { g.hak = hak(g.tarih); });
+    h.izinler.forEach(x => { const g = (V.gunM.get(k) || []).find(y => y.tarih === x.tarih); x.kesinti = V.molaDk == null ? null : Math.round(x.dk * V.molaDk / 60); x.hak = hak(x.tarih); x.mola = g ? g.mola : null; });
+    out.push(Object.assign({ ay, sicil }, V.kim(son.tarih, sicil, son.adHam), h));
+  });
+  return out.sort((a, b) => (b.kalan > 0) - (a.kalan > 0) || b.kalan - a.kalan || a.ad.localeCompare(b.ad, 'tr') || a.ay.localeCompare(b.ay));
+}
+// ---------- Ekran ----------
+const glSec = ad => (ykMs[ad] && ykMs[ad].secili) || new Set();
+const glSuz = x => (!glSec('gltakim').size || glSec('gltakim').has(x.takim || '—')) && (!glSec('glpersonel').size || glSec('glpersonel').has(x.sicil));
+function glSayfasi(){
+  if (!glEl('glBas').value) glAyKoy(new Date().getFullYear(), new Date().getMonth() + 1);
+  if (!glVeri) glGetir();
+}
+function glAyKoy(y, a){
+  const b = new Date(), son = new Date(y, a, 0).getDate(), bu = y === b.getFullYear() && a === b.getMonth() + 1;
+  glEl('glAySec').value = a; glEl('glYilSec').value = y;
+  glEl('glBas').value = `${y}-${ykIki(a)}-01`; glEl('glSon').value = `${y}-${ykIki(a)}-${ykIki(bu ? b.getDate() : son)}`;
+}
+async function glGetir(){
+  const t1 = ykIsoToTarih(glEl('glBas').value), t2 = ykIsoToTarih(glEl('glSon').value), no = ++glNo;
+  if (!t1 || !t2){ ykDurum('glDurum', 'Tarih aralığı seç.', 'err'); return; }
+  if (ykSira(t2) < ykSira(t1)){ ykDurum('glDurum', 'Bitiş tarihi başlangıçtan önce olamaz.', 'err'); return; }
+  ykDurum('glDurum', 'Veriler okunuyor…');
+  try {
+    const v = await glOku(t1, t2); if (no !== glNo) return;
+    glVeri = v; glAyar = v.ayar; glEl('glEnAz').value = glAyar.enAz; glEl('glTol').value = glAyar.tol;
+    const kisiler = new Map(), takim = new Set();
+    v.gec.concat(glIzinSatirlari()).forEach(x => { kisiler.set(x.sicil, x.ad); takim.add(x.takim || '—'); });
+    ykMsKur('gltakim', [...takim].sort((a, b) => a.localeCompare(b, 'tr')).map(t => ({ v:t, ad:t })), 'Tüm takım liderleri');
+    ykMsKur('glpersonel', [...kisiler].sort((a, b) => a[1].localeCompare(b[1], 'tr')).map(([s, ad]) => ({ v:s, ad:`${ad} (${s})` })), 'Tüm personel');
+    glCiz();
+    const m = v.uyari.concat(v.eksik.length ? [`Günlük verisi hazırlanmamış günler: ${v.eksik.map(t => t.slice(0, 5)).join(', ')}`] : []);
+    ykDurum('glDurum', `✓ ${t1} – ${t2}` + (m.length ? ' · ' + m.join(' · ') : ''), v.uyari.length ? 'warn' : 'ok');
+  } catch(e){ if (no === glNo) ykDurum('glDurum', '✗ ' + e.message, 'err'); }
+}
+function glGecToplam(l){   // kişi × ay toplamı
+  const m = new Map();
+  l.forEach(x => { const k = glAyKey(x.tarih) + '|' + x.sicil; if (!m.has(k)) m.set(k, { ay: glAyKey(x.tarih), sicil: x.sicil, ad: x.ad, takim: x.takim, adet:0, dk:0 }); const o = m.get(k); if (x.dk > 0) o.adet++; o.dk += x.dk; });
+  return [...m.values()].sort((a, b) => a.ay.localeCompare(b.ay) || b.dk - a.dk || a.ad.localeCompare(b.ad, 'tr'));
+}
+function glCiz(){
+  document.querySelectorAll('[data-glsekme]').forEach(b => b.classList.toggle('aktif', b.dataset.glsekme === glSekme));
+  ['gec', 'izin', 'ayar'].forEach(s => { glEl('gl-' + s).style.display = s === glSekme ? '' : 'none'; });
+  glEl('glExcelBtn').style.display = glSekme === 'ayar' ? 'none' : '';
+  if (!glVeri) return;
+  const e = ykEsc, orta = 'style="text-align:center;"';
+  const gec = glVeri.gec.filter(glSuz), iz = glIzinSatirlari().filter(glSuz);
+  document.querySelector('[data-glsekme=gec]').textContent = `Geç Login (${gec.length})`;
+  document.querySelector('[data-glsekme=izin]').textContent = `Saatlik İzin (${iz.length})`;
+  const cokAy = new Set(glVeri.gec.map(x => glAyKey(x.tarih)).concat(iz.map(x => x.ay))).size > 1;
+  glEl('glGecTablo').innerHTML = '<tr><th>Ad Soyad</th><th>Sicil</th><th>Takım Lideri</th><th>Tarih</th><th>Vardiya</th><th>Giriş</th><th>Gecikme (dk)</th><th>Durum</th><th>Dakika</th></tr>' + (gec.length ? gec.map(x =>
+    `<tr><td>${e(x.ad)}</td><td>${e(x.sicil)}</td><td>${e(x.takim)}</td><td>${x.tarih}</td><td ${orta}>${e(x.vardiya)}</td><td ${orta}>${e(x.giris)}</td><td ${orta}>${x.gecikme}</td><td>${e(x.durum)}</td><td style="text-align:center;font-weight:600;${x.dk ? 'color:var(--danger);' : ''}">${x.dk}</td></tr>`).join('') : '<tr><td colspan="9" class="soluk">Bu aralıkta geç giriş yok.</td></tr>');
+  const top = glGecToplam(gec);
+  glEl('glGecToplam').innerHTML = `<tr><th>Ad Soyad</th><th>Takım Lideri</th>${cokAy ? '<th>Ay</th>' : ''}<th>Geç Login</th><th>Toplam (dk)</th></tr>` + (top.length ? top.map(x =>
+    `<tr><td>${e(x.ad)}</td><td>${e(x.takim)}</td>${cokAy ? `<td>${glAyAd(x.ay)}</td>` : ''}<td ${orta}>${x.adet}</td><td style="text-align:center;font-weight:600;">${x.dk}</td></tr>`).join('') : '<tr><td colspan="5" class="soluk">Kayıt yok.</td></tr>');
+  // Saatlik izin
+  const acik = iz.filter(x => x.kalan > 0);
+  glEl('glIzinOzet').innerHTML = iz.length ? `<b>${iz.length}</b> kişi izin kullandı · <b>${iz.length - acik.length}</b> tamamladı · <b style="color:var(--danger);">${acik.length}</b> kişinin toplam <b style="color:var(--danger);">${acik.reduce((t, x) => t + x.kalan, 0)} dk</b> kaldı` : '';
+  glEl('glIzinTablo').innerHTML = `<tr><th>Ad Soyad</th><th>Sicil</th><th>Takım Lideri</th>${cokAy ? '<th>Ay</th>' : ''}<th>Kullandığı İzin</th><th>İzin (dk)</th><th>Tamamlanan (dk)</th><th>Kalan (dk)</th><th>Durum</th><th>Tamamladığı Günler</th></tr>` + (iz.length ? iz.map(x =>
+    `<tr><td>${e(x.ad)}</td><td>${e(x.sicil)}</td><td>${e(x.takim)}</td>${cokAy ? `<td>${glAyAd(x.ay)}</td>` : ''}<td>${x.izinler.map(i => `${i.tarih.slice(0, 5)} ${i.aralik}`).join('<br>')}</td><td ${orta}>${x.izin}</td>` +
+    `<td ${orta}>${x.tamam}</td><td style="text-align:center;font-weight:700;${x.kalan ? 'color:var(--danger);' : ''}">${x.kalan}</td><td>${glDurumAd(x.tamam, x.kalan)}</td>` +
+    `<td style="white-space:normal;min-width:300px;">${x.gunler.map(g => `<span class="gl-gun${g.haric ? ' haric' : ''}" title="${e(`${g.vardiya} · giriş ${g.giris || '—'} · çıkış ${g.cikis || '—'}`)}">${g.tarih.slice(0, 5)} · ${g.erkenDk + g.gecDk} dk <button type="button" data-glharic="${e(x.sicil)}" data-tarih="${g.tarih}" data-ad="${e(x.ad)}" data-yeni="${g.haric ? '' : 'EVET'}" title="${g.haric ? 'Yeniden say' : 'Bu günü tamamlama sayma'}">${g.haric ? '↺' : '✕'}</button></span>`).join('') || '<span class="soluk">—</span>'}</td></tr>`).join('') : '<tr><td colspan="10" class="soluk">Bu aralıkta "Kullandı" işaretli saatlik izin yok.</td></tr>');
+  const gun = iz.flatMap(x => x.gunler.filter(g => g.sayilan).map(g => ({ x, g }))).sort((a, b) => ykSira(a.g.tarih) - ykSira(b.g.tarih) || a.x.ad.localeCompare(b.x.ad, 'tr'));
+  glEl('glTamTablo').innerHTML = '<tr><th>Ad Soyad</th><th>Tarih</th><th>Vardiya</th><th>Giriş</th><th>Son Çıkış</th><th>Tamamlanan (dk)</th><th>Mola Hakkı</th><th>Toplam Mola</th></tr>' + (gun.length ? gun.map(({ x, g }) => {
+    const asim = g.hak != null && g.mola != null && g.mola > g.hak;
+    return `<tr><td>${e(x.ad)}</td><td>${g.tarih}</td><td ${orta}>${e(g.vardiya)}</td><td ${orta}>${e(g.giris)}</td><td ${orta}>${e(g.cikis)}</td><td ${orta}>${g.sayilan}</td><td ${orta}>${g.hak == null ? '' : gvSureYazi(g.hak)}</td><td style="text-align:center;${asim ? 'color:var(--danger);font-weight:600;' : ''}">${g.mola == null ? '' : gvSureYazi(g.mola)}</td></tr>`; }).join('') : '<tr><td colspan="8" class="soluk">Tamamlama yok.</td></tr>');
+}
+// ---------- Excel ----------
+// İlk sayfa kişi toplamı (LİSTE'den formülle), sonra bütün kayıtlar, sonra her takım lideri kendi sayfasında (yıllardır kullanılan düzen).
+const GL_IZIN_SUT = ['Tarih', 'Takım Lideri', 'Sicil', 'Adı-Soyadı', 'Çıkış Saati', 'Giriş Saati', 'Eksik Süre / DK', 'Gidilen Yer', 'Evrak', 'TAMAMLAMA DURUMU', 'Mola'];
+function glSayfa(wb, ad, bas, satirlar, baslik){
+  const ws = wb.addWorksheet(String(ad).replace(/[\\\/\?\*\[\]:]/g, '-').slice(0, 31));
+  const ince = { style:'thin', color:{ argb:'FF000000' } }, kenar = { top:ince, left:ince, bottom:ince, right:ince }, argb = h => 'FF' + h.replace('#', '');
+  let r0 = 1;
+  if (baslik){ ws.mergeCells(1, 1, 1, bas.length); const c = ws.getCell(1, 1); c.value = baslik; c.font = { name:'Calibri', size:14, bold:true }; c.alignment = { horizontal:'center', vertical:'middle' }; ws.getRow(1).height = 24; r0 = 2; }
+  const en = bas.map(b => Math.ceil(b.length * 1.15));   // kalın büyük harf başlık daha geniş
+  bas.forEach((b, i) => { const c = ws.getCell(r0, i + 1); c.value = b; c.border = kenar; c.font = { name:'Calibri', size:11, bold:true, color:{ argb: argb(gvStil.baslikYazi) } }; c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb: argb(gvStil.baslikRenk) } }; c.alignment = { horizontal:'center', vertical:'middle' }; });
+  satirlar.forEach((s, ri) => s.forEach((v, i) => {
+    const c = ws.getCell(r0 + 1 + ri, i + 1), o = v && typeof v === 'object' ? v : { v };
+    if (o.tarih){ const m = o.tarih.split('.'); c.value = new Date(Date.UTC(+m[2], +m[1] - 1, +m[0])); c.numFmt = 'dd.mm.yyyy'; en[i] = Math.max(en[i], 10); }
+    else if (o.saat !== undefined){ const x = ykSaat(o.saat); c.value = x ? ykSaniye(x) / 86400 : null; c.numFmt = 'hh:mm:ss'; en[i] = Math.max(en[i], 8); }
+    else if (o.sn !== undefined){ c.value = o.sn == null ? null : o.sn / 86400; c.numFmt = '[h]:mm:ss'; en[i] = Math.max(en[i], 8); }
+    else if (o.f){ c.value = { formula: o.f, result: o.v }; en[i] = Math.max(en[i], String(o.v).length); }
+    else { c.value = o.v === '' || o.v == null ? null : o.v; en[i] = Math.max(en[i], String(o.v == null ? '' : o.v).length); }
+    c.border = kenar; c.font = { name:'Calibri', size:11 };
+    c.alignment = { horizontal: typeof o.v === 'string' && !o.f && !o.tarih && !o.orta ? 'left' : 'center', vertical:'middle' };
+  }));
+  en.forEach((n, i) => { ws.getColumn(i + 1).width = Math.min(45, n + 3); });
+  ws.views = [{ state:'frozen', xSplit:1, ySplit:r0, showGridLines:false }];
+  return ws;
+}
+const glSicil = s => /^\d+$/.test(s) ? +s : s;
+const glAyKosul = (sut, k, n) => { const y = +k.slice(0, 4), m = +k.slice(5); return `'LİSTE'!$A$2:$A$${n},">="&DATE(${y},${m},1),'LİSTE'!$A$2:$A$${n},"<"&DATE(${m === 12 ? y + 1 : y},${m === 12 ? 1 : m + 1},1)`; };
+function glDonemYazi(){ const V = glVeri, a = glAyKey(V.t1), b = glAyKey(V.t2), tam = V.t1.slice(0, 2) === '01'; return a === b && tam ? glAyAd(a) : `${V.t1}-${V.t2}`; }
+function glTakimlar(l){ return [...new Set(l.map(x => x.takim || 'DİĞER'))].sort((a, b) => a.localeCompare(b, 'tr')); }
+function glGecKitap(){
+  const l = glVeri.gec.filter(glSuz), wb = new ExcelJS.Workbook(); wb.creator = wb.lastModifiedBy = 'Zafer Çolak';
+  if (!l.length) throw new Error('Bu seçimde geç giriş yok.');
+  const n = l.length + 1, top = glGecToplam(l), cok = new Set(top.map(x => x.ay)).size > 1;
+  const sat = x => [{ tarih: x.tarih, v:'' }, { v: glSicil(x.sicil) }, x.ad, x.takim, { v: x.vardiya, orta:1 }, { saat: x.giris }, x.durum, { v: x.dk }];
+  glSayfa(wb, 'TOPLAM', ['Ad Soyad', 'Sicil', 'Takım Lideri'].concat(cok ? ['Ay'] : [], ['Geç Login Sayısı', 'Toplam Dakika']), top.map((x, i) => { const s = `'LİSTE'!$B$2:$B$${n},$B${i + 3},${glAyKosul('A', x.ay, n)}`;
+    return [x.ad, { v: glSicil(x.sicil) }, x.takim].concat(cok ? [glAyAd(x.ay)] : [], [{ f:`COUNTIFS(${s},'LİSTE'!$H$2:$H$${n},">0")`, v: x.adet }, { f:`SUMIFS('LİSTE'!$H$2:$H$${n},${s})`, v: x.dk }]); }), `GEÇ LOGİN - ${glDonemYazi().toLocaleUpperCase('tr-TR')}`);
+  glSayfa(wb, 'LİSTE', GL_LISTE_SUT, l.map(sat));
+  glTakimlar(l).forEach(t => glSayfa(wb, t, GL_LISTE_SUT, l.filter(x => (x.takim || 'DİĞER') === t).map(sat)));
+  return wb;
+}
+function glIzinKitap(){
+  const l = glIzinSatirlari().filter(glSuz), wb = new ExcelJS.Workbook(); wb.creator = wb.lastModifiedBy = 'Zafer Çolak';
+  if (!l.length) throw new Error('Bu seçimde saatlik izin yok.');
+  const kay = l.flatMap(x => x.izinler.map(i => ({ x, i }))).sort((a, b) => ykSira(a.i.tarih) - ykSira(b.i.tarih) || a.x.ad.localeCompare(b.x.ad, 'tr'));
+  const n = kay.length + 1, tol = glAyar.tol, cok = new Set(l.map(x => x.ay)).size > 1;
+  // Aralık ayın bir kısmını kapsıyorsa kişi toplamı yalnız listelenen izinlerden
+  const T = l.map(x => ({ x, izin: x.izinler.reduce((t, i) => t + i.dk, 0), tamam: x.izinler.reduce((t, i) => t + i.tamam, 0), eksik: x.izinler.reduce((t, i) => t + i.eksik, 0) }));
+  const molaYaz = i => i.kesinti == null || i.mola == null || i.hak == null ? '' : i.mola <= i.hak + 59 ? `${i.kesinti} dk bıraktı` : `${i.kesinti} dk kesinti, ${Math.round((i.mola - i.hak) / 60)} dk aşım`;
+  const sat = ({ x, i }) => [{ tarih: i.tarih, v:'' }, x.takim, { v: glSicil(x.sicil) }, x.ad, { saat: i.aralik.slice(0, 5) }, { saat: i.aralik.slice(6) }, { v: i.eksik }, '', '', glDurumAd(i.tamam, i.eksik), molaYaz(i)];
+  glSayfa(wb, 'TOPLAM', ['Ad Soyad', 'Sicil', 'Takım Lideri'].concat(cok ? ['Ay'] : [], ['İzin Sayısı', 'İzin (dk)', 'Tamamlanan (dk)', 'Eksik Süre (dk)', 'Durum']), T.map((o, k) => {
+    const s = `'LİSTE'!$C$2:$C$${n},$B${k + 3},${glAyKosul('A', o.x.ay, n)}`, h = c => String.fromCharCode(65 + c + (cok ? 1 : 0)) + (k + 3);
+    return [o.x.ad, { v: glSicil(o.x.sicil) }, o.x.takim].concat(cok ? [glAyAd(o.x.ay)] : [], [{ f:`COUNTIFS(${s})`, v: o.x.izinler.length }, { f:`SUMIFS('LİSTE'!$L$2:$L$${n},${s})`, v: o.izin }, { f:`SUMIFS('LİSTE'!$M$2:$M$${n},${s})`, v: o.tamam },
+      { f:`IF(${h(4)}-${h(5)}<=${tol},0,${h(4)}-${h(5)})`, v: o.eksik }, { f:`IF(${h(6)}=0,"TAMAMLADI",IF(${h(5)}>0,"KISMEN TAMAMLADI","TAMAMLAMADI"))`, v: glDurumAd(o.tamam, o.eksik) }]); }), `SAATLİK İZİN - ${glDonemYazi().toLocaleUpperCase('tr-TR')}`);
+  glSayfa(wb, 'LİSTE', GL_IZIN_SUT.concat(['İzin (dk)', 'Tamamlanan (dk)']), kay.map(o => sat(o).concat([{ v: o.i.dk }, { v: o.i.tamam }])));
+  glTakimlar(l).forEach(t => glSayfa(wb, t, GL_IZIN_SUT, kay.filter(o => (o.x.takim || 'DİĞER') === t).map(sat)));
+  const gun = l.flatMap(x => x.gunler.filter(g => g.sayilan).map(g => ({ x, g }))).sort((a, b) => ykSira(a.g.tarih) - ykSira(b.g.tarih) || a.x.ad.localeCompare(b.x.ad, 'tr'));
+  if (gun.length) glSayfa(wb, 'TAMAMLAMA GÜNLERİ', ['Tarih', 'Takım Lideri', 'Sicil', 'Adı-Soyadı', 'Vardiya', 'Giriş', 'Son Çıkış', 'Tamamlanan (dk)', 'Mola Hakkı', 'Toplam Mola'], gun.map(({ x, g }) =>
+    [{ tarih: g.tarih, v:'' }, x.takim, { v: glSicil(x.sicil) }, x.ad, { v: g.vardiya, orta:1 }, { saat: g.giris }, { saat: g.cikis }, { v: g.sayilan }, { sn: g.hak }, { sn: g.mola }]));
+  return wb;
+}
+async function glExcel(){
+  if (!glVeri) return;
+  const btn = glEl('glExcelBtn'); btn.disabled = true;
+  try {
+    const gec = glSekme === 'gec', wb = gec ? glGecKitap() : glIzinKitap(), tk = [...glSec('gltakim')];
+    ykIndir(await wb.xlsx.writeBuffer(), `${glDonemYazi()} ${gec ? 'Geç Login' : 'Saatlik İzin'}${tk.length === 1 ? ' - ' + tk[0] : ''}.xlsx`);
+    ykDurum('glDurum', "✓ Excel indirildi.", 'ok');
+  } catch(e){ ykDurum('glDurum', '✗ ' + e.message, 'err'); }
+  btn.disabled = false;
+}
+// ---------- Olaylar ----------
+(function(){
+  const ay = glEl('glAySec'), yil = glEl('glYilSec'), b = new Date();
+  ay.innerHTML = '<option value="">—</option>' + YK_AYLAR.map((a, i) => `<option value="${i + 1}">${a.charAt(0) + a.slice(1).toLocaleLowerCase('tr-TR')}</option>`).join('');
+  for (let y = b.getFullYear(); y >= 2026; y--) yil.insertAdjacentHTML('beforeend', `<option>${y}</option>`);
+  const uygula = () => { if (ay.value && yil.value){ glAyKoy(+yil.value, +ay.value); glGetir(); } };
+  ay.addEventListener('change', uygula); yil.addEventListener('change', uygula);
+  ['glBas', 'glSon'].forEach(i => glEl(i).addEventListener('change', () => { ay.value = ''; }));
+  glEl('glGetirBtn').addEventListener('click', glGetir);
+  glEl('glExcelBtn').addEventListener('click', glExcel);
+  document.querySelectorAll('[data-glsekme]').forEach(x => x.addEventListener('click', () => { glSekme = x.dataset.glsekme; glCiz(); }));
+  glEl('glIzinTablo').addEventListener('click', async e => {
+    const x = e.target.closest('[data-glharic]'); if (!x || x.disabled) return;
+    const { glharic: s, tarih: t, ad, yeni } = x.dataset; x.disabled = true;
+    try {
+      await gvNotYaz(t, s, ad, GL_NOT, yeni);
+      const k = glAyKey(t) + '|' + s; if (!glVeri.haric.has(k)) glVeri.haric.set(k, new Set());
+      if (yeni) glVeri.haric.get(k).add(t); else glVeri.haric.get(k).delete(t);
+      glCiz(); ykDurum('glDurum', `✓ ${ad}, ${t}: ${yeni ? 'tamamlama sayılmayacak' : 'yeniden sayılıyor'}.`, 'ok');
+    } catch(err){ x.disabled = false; ykDurum('glDurum', '✗ ' + err.message, 'err'); }
+  });
+  ['glEnAz', 'glTol'].forEach(i => glEl(i).addEventListener('input', () => ykDurum('glAyarDurum', 'Kaydedilmedi', 'warn')));
+  glEl('glAyarKaydet').addEventListener('click', async () => {
+    const al = (i, v) => { const n = gvSayi(glEl(i).value); return n == null || n < 0 ? v : Math.round(n); };
+    const a = { enAz: al('glEnAz', GL_VARS.enAz), tol: al('glTol', GL_VARS.tol) }, yeni = new Map([[GL_AYAR.enAz, String(a.enAz)], [GL_AYAR.tol, String(a.tol)]]);
+    ykDurum('glAyarDurum', 'Kaydediliyor…');
+    try {   // AYARLAR'daki diğer satırlar korunur
+      const [rows] = await ykOku([`'${YK_TAB.ayar}'!A1:B100`]);
+      const sat = rows.slice(1).filter(r => r && String(r[0] || '').trim()).map(r => { const k = [...yeni.keys()].find(x => ykAnahtar(x) === ykAnahtar(r[0])); if (!k) return [r[0], r[1] == null ? '' : r[1]]; const d = yeni.get(k); yeni.delete(k); return [k, d]; });
+      yeni.forEach((d, k) => sat.push([k, d]));
+      await ykSekmeYaz(YK_TAB.ayar, sat);
+      glAyar = a; glEl('glEnAz').value = a.enAz; glEl('glTol').value = a.tol; glCiz();
+      ykDurum('glAyarDurum', '✓ Kaydedildi.', 'ok');
+    } catch(err){ ykDurum('glAyarDurum', '✗ ' + err.message, 'err'); }
+  });
+})();
 </script>
 </body>
 </html>

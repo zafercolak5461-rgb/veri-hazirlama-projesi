@@ -79,6 +79,7 @@
   .kil-esles{ background:#FFF3B0; border-radius:2px; }
   .card{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:18px; box-shadow:0 1px 3px rgba(20,30,60,0.06); }
   .card h2{ font-size:15px; margin:0 0 12px; color:var(--text); }
+  .ham-kip{ flex:1 1 100%; display:flex; gap:8px; }
   .ham-kutu{ flex:1 1 420px; min-width:0; align-self:flex-start; }
   .ham-bas{ display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:13px; }
   .ham-bas b{ margin-right:auto; }
@@ -2491,6 +2492,7 @@ function toExcelFormulaLiteral(v){
 // saat/süre, binlik ayraçlı sayı) kapsar — bunların dışında bir kod yazılırsa ham sayı gösterilir.
 function formatValueForDisplay(value, numFmt){
   if (value === '' || value === null || value === undefined) return value;
+  if (!numFmt && typeof value === 'number') return +value.toPrecision(12);   // 134/86400*86400 = 133,99999999999997 gibi artıklar görünmesin
   if (!numFmt || typeof value !== 'number') return value;
   const fmt = numFmt.trim();
   if (fmt.includes('%')){
@@ -3233,6 +3235,8 @@ let authHeader = [];   // Yetkilendirme Sheet'inin başlık satırı
 let authRows = [];     // her satır: header ile aynı uzunlukta dizi (metin/TRUE-FALSE)
 let resolvedTabs = {};         // kaynakAdi -> secilen sekme adi (dinamik sekmeli kaynaklar icin)
 let hamSutunlarAll = [];        // HAM VERİ SÜTUNLARI satırları
+let hamKip = 'ham';             // HamRapor'lu projede: 'ham' (yapıştır) | 'gecmis' (saklanan aylar)
+let gecmisVeri = null;          // { basliklar, tarihKol, aylar: Map(sekme adı -> satırlar) }
 let hamVeri = {};               // kaynakAdi -> hamRaporOku sonucu (HamRapor tipi kaynaklar)
 let uploadedKaynakData = {};   // kaynakAdi -> ham 2B dizi (YuklenenDosya tipi kaynaklar icin)
 
@@ -3466,7 +3470,9 @@ function parseProjeRow(r){
   const al = i => normalizeKey(r[i]);
   return { ad: normalizeKey(r[0]), sira: isNaN(sira) ? null : sira, varsayilanSablon: normalizeKey(r[2]), anahtarAdi: normalizeKey(r[3]) || 'Sicil',
            kisiKaynagi: al(4), herAyEkle: String(r[5] == null ? '' : r[5]).trim(), takimSutunu: al(6), adSutunlari: String(r[7] == null ? '' : r[7]).trim(), siraSutunu: al(8),
-           siralama: String(r[9] == null ? '' : r[9]).trim() };
+           siralama: String(r[9] == null ? '' : r[9]).trim(),
+           // K Geçmiş Sekmesi: hazırlanan ayların saklandığı sekme (ayar tablosunda) — doluysa "Geçmiş Aylar" seçimi çıkar
+           gecmisSekmesi: al(10) };
 }
 function parseKaynakRow(r){
   return {
@@ -3485,6 +3491,8 @@ function parseHesaplamaRow(r){
     // F sütunu: bu sütunun Excel SAYI FORMATI (örn. "0.00%" yüzde için, "hh:mm:ss" süre için,
     // "#,##0" tam sayı için). Boşsa hiç uygulanmaz, hücre genel (General) formatta kalır.
     sayiFormat: normalizeKey(r[5]),
+    // G sütunu: geçmiş aylar dosyasının alt toplam satırında bu sütun "Toplam" mı "Ortalama" mı (boşsa hücre boş)
+    altToplam: trUpper(r[6]),
   };
 }
 
@@ -3493,14 +3501,14 @@ async function loadConfigAndSidebar(){
   nav.innerHTML = '<div class="empty" style="padding:20px 12px;">Projeler yükleniyor…</div>';
   try {
     const [projRows, kaynakRows, hesRows] = await Promise.all([
-      getSheetValues(CONFIG_SHEET_ID, `'${TAB_PROJELER}'!A2:J200`),
+      getSheetValues(CONFIG_SHEET_ID, `'${TAB_PROJELER}'!A2:K200`),
       getSheetValues(CONFIG_SHEET_ID, `'${TAB_KAYNAKLAR}'!A2:H500`),
-      getSheetValues(CONFIG_SHEET_ID, `'${TAB_HESAPLAMALAR}'!A2:F1000`),
+      getSheetValues(CONFIG_SHEET_ID, `'${TAB_HESAPLAMALAR}'!A2:G1000`),
     ]);
     projeler = projRows.map(parseProjeRow).filter(p => p.ad && p.sira !== null).sort((a, b) => a.sira - b.sira);
     kaynaklarConfigAll = kaynakRows.map(parseKaynakRow).filter(k => k.proje && k.kaynakAdi);
     hamSutunlarAll = kaynaklarConfigAll.some(k => k.tip === 'HamRapor')
-      ? (await getSheetValues(CONFIG_SHEET_ID, `'${TAB_HAMVERI}'!A2:G200`)).map(parseHamSutunRow).filter(h => h.proje && h.kaynakAdi && h.sutun) : [];
+      ? (await getSheetValues(CONFIG_SHEET_ID, `'${TAB_HAMVERI}'!A2:H200`)).map(parseHamSutunRow).filter(h => h.proje && h.kaynakAdi && h.sutun) : [];
     hesaplamalarConfigAll = hesRows.map(parseHesaplamaRow).filter(h => h.proje && h.sutunAdi);
     await loadUserPermissions(); // projeler artık dolu, proje-bazlı yetki sütunları eşleştirilebilir
     renderSidebar();
@@ -3563,7 +3571,7 @@ function selectProject(projeAdi){
   document.getElementById('page-yoklama').style.display = 'none';
   resolvedTabs = {};
   uploadedKaynakData = {};
-  hamVeri = {};
+  hamVeri = {}; hamKip = 'ham'; gecmisVeri = null;
   lastComputeResult = null;
   lastKaynaklarData = null;
   selectedDateRange = null;
@@ -3638,13 +3646,14 @@ function aySeciciKur(kutu, kaynakAdi, tabs, onceki){
 // Sistem ekranından kopyalanıp yapıştırılan (ya da Excel olarak inen) rapor. Sayfa bölünmesi, tekrar eden başlık, alt bilgi
 // ve toplam satırları ayıklanır; yalnız tarihli satırlar alınır. Hangi sütunun raporda hangi başlıkla geldiği
 // HAM VERİ SÜTUNLARI sekmesindedir: A Proje, B Kaynak, C Sütun (Hesaplamalar'daki ad), D Rapordaki Başlıklar ("; " ile,
-// önce yazılan önceliklidir), E Tür (Tarih / Sayı / Süre → saniye), F Zorunlu, G Kontrol (ör. "A + B": satırda tutmazsa uyarı;
-// Tarih satırında: raporun altında satır sayısını veren yazı, ör. "Kayıt Sayısı").
+// önce yazılan önceliklidir), E Tür (Tarih / Sayı / Süre), F Zorunlu, G Kontrol (ör. "A + B": satırda tutmazsa uyarı;
+// Tarih satırında: raporun altında satır sayısını veren yazı, ör. "Kayıt Sayısı"), H Excel Başlığı (ham veri sayfasında görünen başlık).
+// Süreler Excel saati (gün kesri) olarak tutulur; Hesaplamalar'da saniye gereken yerde ×86400 yazılır.
 // ============================================================================
 function parseHamSutunRow(r){
   return { proje: normalizeKey(r[0]), kaynakAdi: normalizeKey(r[1]), sutun: normalizeKey(r[2]),
     basliklar: normalizeKey(r[3]).split(';').map(hamBaslik).filter(Boolean), tur: trUpper(r[4]),
-    zorunlu: trUpper(r[5]) === 'EVET', kontrol: normalizeKey(r[6]).split('+').map(x => x.trim()).filter(Boolean) };
+    zorunlu: trUpper(r[5]) === 'EVET', kontrol: normalizeKey(r[6]).split('+').map(x => x.trim()).filter(Boolean), excelBaslik: normalizeKey(r[7]) };
 }
 function hamBaslik(v){ return String(v == null ? '' : v).replace(/[\s\u00a0]+/g, ' ').trim().toLocaleUpperCase('tr-TR'); }
 const HAM_EXCEL_SIFIR = Date.UTC(1899, 11, 30);
@@ -3709,7 +3718,8 @@ function hamRaporOku(hucreler, sutunlar, kaynakAdi){
         if (h.zorunlu) uyari.push(`${kaynakAdi} ${t}: "${h.sutun}" boş.`);
         return;
       }
-      const n = h.tur === 'SÜRE' ? hamSure(ham) : coerceNumberIfNumeric(ham);
+      const sn = h.tur === 'SÜRE' ? hamSure(ham) : null;
+      const n = h.tur === 'SÜRE' ? (sn === null ? null : sn / 86400) : coerceNumberIfNumeric(ham);
       if (typeof n !== 'number' || isNaN(n)){ deger.set(h, ''); uyari.push(`${kaynakAdi} ${t}: "${h.sutun}" okunamadı (${ham}).`); }
       else deger.set(h, n);
     });
@@ -3733,10 +3743,11 @@ function hamRaporOku(hucreler, sutunlar, kaynakAdi){
   altToplam.forEach((n, h) => { const top = toplam(h); if (top !== n) uyari.push(`${kaynakAdi}: rapor altındaki toplam ${n.toLocaleString('tr-TR')}, satırların toplamı ${top.toLocaleString('tr-TR')} — eksik satır olabilir.`); });
   if (altSatir !== null && altSatir !== gunler.size) uyari.push(`${kaynakAdi}: rapor altında ${altSatir} satır yazıyor, ${gunler.size} gün okundu — eksik satır olabilir.`);
   const sirali = [...gunler.keys()].sort((a, b) => hamGunNo(a) - hamGunNo(b));
-  const ilkSayi = veriS.find(h => h.tur === 'SAYI' && h.zorunlu);
+  const ilkSayi = veriS.find(h => h.tur === 'SAYI' && h.zorunlu && h.kontrol.length) || veriS.find(h => h.tur === 'SAYI' && h.zorunlu);
+  const cikan = veriS.filter(h => h.zorunlu || [...gunler.values()].some(d => d.get(h) !== ''));   // raporda hiç olmayan sütun sayfaya da girmez
   return {
-    rows: [[tarihS.sutun, ...veriS.map(h => h.sutun)], ...sirali.map(t => [t, ...veriS.map(h => gunler.get(t).get(h))])],
-    gunler: sirali, uyari, ozet: ilkSayi ? `${ilkSayi.sutun} toplamı ${toplam(ilkSayi).toLocaleString('tr-TR')}` : '',
+    rows: [[tarihS.sutun, ...cikan.map(h => h.sutun)], ...sirali.map(t => [t, ...cikan.map(h => gunler.get(t).get(h))])],
+    sutunlar: [tarihS, ...cikan], gunler: sirali, uyari, ozet: ilkSayi ? `${ilkSayi.sutun} toplamı ${toplam(ilkSayi).toLocaleString('tr-TR')}` : '',
   };
 }
 
@@ -3826,6 +3837,121 @@ function hamUyarilar(kaynaklar){
   return out;
 }
 
+// ----- Ham rapor: Excel sayfaları ve geçmiş aylar (31.12.2026) -----
+// Seçilen aralık tek aysa sekme / dosya adı o ay ("ARALIK-2026"); değilse ''.
+function hamAyAdi(kaynaklar){
+  if (hamKip !== 'ham' || !selectedDateRange || !kaynaklar.some(k => k.tip === 'HamRapor')) return '';
+  const r = selectedDateRange;
+  return r.startYear === r.endYear && r.startMonth === r.endMonth ? `${AY_SEKME_ADLARI[r.startMonth - 1]}-${r.startYear}` : '';
+}
+const HAM_KENAR = { style: 'thin', color: { argb: 'FF000000' } };
+function hamKenar(c){ c.border = { top: HAM_KENAR, left: HAM_KENAR, bottom: HAM_KENAR, right: HAM_KENAR }; }
+// Ham veri sayfası: ana tablodaki formüllerin baktığı yer (sütun sırası motorun okuduğu kd.header ile aynı)
+function hamSayfaYaz(ws, ham, kd){
+  ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 1, showGridLines: false }];
+  ham.sutunlar.forEach((h, i) => {
+    const c = ws.getRow(1).getCell(i + 1), ad = h.excelBaslik || h.sutun;
+    c.value = ad; c.font = { bold: true }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; hamKenar(c);
+    ws.getColumn(i + 1).width = Math.min(18, Math.max(11, ad.length + 2));
+  });
+  kd.rows.forEach((satir, ri) => ham.sutunlar.forEach((h, i) => {
+    const c = ws.getRow(ri + 2).getCell(i + 1), v = satir[i];
+    if (h.tur === 'TARİH'){ c.value = new Date(hamGunNo(v) * 86400000); c.numFmt = 'dd.mm.yyyy'; }
+    else { c.value = v === '' ? null : v; if (h.tur === 'SÜRE') c.numFmt = 'hh:mm:ss'; }
+    c.alignment = { horizontal: 'center', vertical: 'middle' }; hamKenar(c);
+  }));
+}
+// Ana sayfa: şablonda sütun genişliği yoksa içerik sığacak kadar aç; geçmiş aylarda en alta değer olarak toplam satırı
+function hamCiktiBitir(ws, result, hesaplamaByLabel, altSatir){
+  result.columns.forEach(c => { const k = ws.getColumn(c.col + 1); if (!k.width) k.width = Math.max(12, String(c.label).length + 2, c.kind === 'info' || typeof (result.results[0] || { updates: {} }).updates[c.col] !== 'string' ? 0 : String(result.results[0].updates[c.col]).length + 2); });
+  if (!result.degerOlarak || !altSatir) return;
+  const no = result.results.length + 2;
+  result.columns.forEach(c => {
+    const h = hesaplamaByLabel.get(c.label), hucre = ws.getRow(no).getCell(c.col + 1), ust = ws.getRow(no - 1).getCell(c.col + 1);
+    const l = result.results.map(r => r.updates[c.col]).filter(v => typeof v === 'number');
+    if (h && h.altToplam && l.length){ const t = l.reduce((x, y) => x + y, 0); hucre.value = +(h.altToplam === 'ORTALAMA' ? t / l.length : t).toPrecision(15); }
+    else if (h && h.aktarimTuru === 'Sabit') hucre.value = ust.value;
+    hucre.style = Object.assign({}, ust.style, { font: Object.assign({}, ust.style.font || {}, { bold: true }) });
+  });
+}
+function hamKipBagla(row){
+  row.querySelectorAll('[data-kip]').forEach(b => b.addEventListener('click', () => {
+    if (hamKip === b.dataset.kip) return;
+    hamKip = b.dataset.kip; aySecim = null; aySonuclari = []; ayGosterilen = null; lastComputeResult = null;
+    ['previewCard', 'outputCard', 'ayNav'].forEach(id => { document.getElementById(id).style.display = 'none'; });
+    document.getElementById('computeStatus').textContent = '';
+    renderKaynakSecim();
+  }));
+}
+function gecmisSekmeAdi(){ return (projeler.find(p => p.ad === currentProject) || {}).gecmisSekmesi || ''; }
+// Saklanan aylar ham değerle okunur (yüzde / süre yuvarlanmadan)
+async function gecmisOku(){
+  const d = await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${CONFIG_SHEET_ID}/values/${encodeURIComponent(`'${gecmisSekmeAdi()}'!A1:Z10000`)}?valueRenderOption=UNFORMATTED_VALUE`);
+  const rows = d.values || [], basliklar = (rows[0] || []).map(normalizeKey);
+  const tarihKol = findKeyCol(basliklar, (projeler.find(p => p.ad === currentProject) || {}).anahtarAdi);
+  if (tarihKol < 0) throw new Error(`"${gecmisSekmeAdi()}" sekmesinde tarih başlığı bulunamadı.`);
+  const aylar = new Map();
+  rows.slice(1).forEach((r, i) => {
+    const t = hamTarih(r[tarihKol]); if (!t) return;
+    const [, a, y] = t.split('.').map(Number), ad = `${AY_SEKME_ADLARI[a - 1]}-${y}`;
+    if (!aylar.has(ad)) aylar.set(ad, []);
+    aylar.get(ad).push({ no: i + 2, t, r });
+  });
+  aylar.forEach(l => l.sort((x, y) => hamGunNo(x.t) - hamGunNo(y.t)));
+  return { basliklar, tarihKol, aylar };
+}
+async function gecmisSecimCiz(row, kipHtml){
+  const proje = currentProject;
+  row.innerHTML = kipHtml + '<div data-gecmis style="flex:1 1 100%;">Geçmiş aylar okunuyor…</div>';
+  hamKipBagla(row);
+  const kutu = row.querySelector('[data-gecmis]');
+  try {
+    const g = await gecmisOku();
+    if (proje !== currentProject || hamKip !== 'gecmis') return;
+    gecmisVeri = g;
+    if (!g.aylar.size){ kutu.textContent = 'Saklanan ay yok.'; return; }
+    aySeciciKur(kutu, 'Geçmiş Aylar', [...g.aylar.keys()], null);
+    kutu.style.flex = '1 1 100%';
+  } catch (e){ if (proje === currentProject) kutu.textContent = '✗ Geçmiş aylar okunamadı: ' + e.message; }
+}
+// Saklanan ayı motorun sonuç biçiminde verir: önizleme ve Excel aynı yoldan geçer, formül yazılmaz.
+function gecmisHesapla(tab){
+  const g = gecmisVeri, l = g && g.aylar.get(tab);
+  if (!l) throw new Error(`${tab} geçmiş aylarda yok.`);
+  const hes = new Map(hesaplamalarConfigAll.filter(h => h.proje === currentProject && h.aktif).map(h => [h.sutunAdi, h]));
+  const columns = g.basliklar.map((label, col) => ({ col, label, kind: hes.has(label) ? 'hesaplama' : 'info', sayiFormat: (hes.get(label) || {}).sayiFormat || '' })).filter(c => c.label);
+  const result = {
+    columns, ciktiHeader: g.basliklar, ciktiKeyCol: g.tarihKol, dataRows: l.map(x => x.r.map((v, i) => i === g.tarihKol ? x.t : v)), dayCols: [], rawCfg: null, dictCfg: null, warnings: [], degerOlarak: true,
+    results: l.map((x, rowIndex) => { const updates = {}; columns.forEach(c => { if (c.kind === 'hesaplama') updates[c.col] = x.r[c.col] ?? ''; }); return { rowIndex, key: x.t, updates }; }),
+    hucreBicim: hucreBazliBicim, genislik: sutunGenislikleri,
+  };
+  return { result, kaynaklarData: {}, kaynaklar: [], takimlar: [], kisiKaynakli: false };
+}
+// Excel'e aktarılan ay, Geçmiş Aylar'a da yazılır: aynı günler varsa üzerine, yoksa sona.
+async function gecmisKaydet(result, statusEl){
+  const sekme = gecmisSekmeAdi(); if (!sekme || !result) return;
+  const eskiYazi = statusEl.textContent;
+  try {
+    const g = await gecmisOku(), yer = new Map();
+    g.aylar.forEach(l => l.forEach(x => { if (!yer.has(x.t)) yer.set(x.t, x.no); }));
+    const kol = g.basliklar.map(b => result.columns.find(c => c.label === b));
+    const eksik = result.columns.filter(c => !g.basliklar.includes(c.label));
+    if (eksik.length) throw new Error(`sekmede şu sütunlar yok: ${eksik.map(c => c.label).join(', ')}`);
+    const son = colNumToA1(g.basliklar.length - 1), data = [], yeni = [], temiz = v => typeof v === 'number' ? +v.toPrecision(15) : v;
+    result.results.forEach(r => {
+      const o = result.dataRows[r.rowIndex], t = hamTarih(o[result.ciktiKeyCol]); if (!t) return;
+      const satir = kol.map(c => !c ? '' : c.col === result.ciktiKeyCol ? t : temiz((c.kind === 'info' ? o[c.col] : r.updates[c.col]) ?? ''));
+      // verisi olmayan gün, saklanmış dolu günün üzerine boş yazılmaz
+      if (yer.has(t) && !kol.some((c, i) => c && c.kind === 'hesaplama' && typeof satir[i] === 'number')) return;
+      if (yer.has(t)) data.push({ range: `'${sekme}'!A${yer.get(t)}:${son}${yer.get(t)}`, values: [satir] }); else yeni.push(satir);
+    });
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${CONFIG_SHEET_ID}/values`, post = (u, b) => authFetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    if (data.length) await post(`${url}:batchUpdate`, { valueInputOption: 'RAW', data });
+    if (yeni.length) await post(`${url}/${encodeURIComponent(`'${sekme}'!A1`)}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`, { values: yeni });
+    statusEl.textContent = `${eskiYazi} Geçmiş Aylar'a da kaydedildi.`;
+  } catch (e){ statusEl.textContent = `${eskiYazi}\n⚠ Geçmiş Aylar'a kaydedilemedi: ${e.message}`; statusEl.className = 'status warn'; }
+}
+
 let selectedDateRange = null; // { startYear, startMonth, endYear, endMonth } ya da null
 function renderKaynakSecim(){
   const card = document.getElementById('kaynakSecimCard');
@@ -3834,6 +3960,7 @@ function renderKaynakSecim(){
   const dynamicOnes = kaynaklar.filter(k => k.tip === 'Sheets' && (!k.sekmeAdi || k.sekmeAdi.startsWith('(')));
   const fileOnes = kaynaklar.filter(k => k.tip === 'YuklenenDosya');
   const hamOnes = kaynaklar.filter(k => k.tip === 'HamRapor');
+  const gecmisVar = hamOnes.length > 0 && !!(projeler.find(p => p.ad === currentProject) || {}).gecmisSekmesi;
   const ciktiCfg = kaynaklar.find(k => k.rolu === 'Çıktı Şablonu');
   const isDateRowMode = !!(ciktiCfg && isDatePeriyot(ciktiCfg.periyotDeseni));
 
@@ -3866,7 +3993,12 @@ function renderKaynakSecim(){
       </div>
     </div>` : '';
 
-  row.innerHTML = dateRangeHtml + dynamicOnes.map(k => `
+  const kipHtml = gecmisVar ? `<div class="ham-kip">
+      <button type="button" class="ay-chip${hamKip === 'ham' ? ' active' : ''}" data-kip="ham">Ham Veri Yapıştır</button>
+      <button type="button" class="ay-chip${hamKip === 'gecmis' ? ' active' : ''}" data-kip="gecmis">Geçmiş Aylar</button></div>` : '';
+  if (gecmisVar && hamKip === 'gecmis'){ gecmisSecimCiz(row, kipHtml); return; }
+
+  row.innerHTML = kipHtml + dateRangeHtml + dynamicOnes.map(k => `
     <div>
       <div style="font-size:11px; color:var(--dim); margin-bottom:4px;">${k.kaynakAdi}</div>
       <select data-kaynak-select="${k.kaynakAdi}" data-sheet-id="${k.sheetId}"><option value="">Yükleniyor…</option></select>
@@ -3883,6 +4015,8 @@ function renderKaynakSecim(){
       <div class="status" data-ham-durum></div>
     </div>`).join('');
   hamKutulariBagla(row);
+  hamKipBagla(row);
+  if (gecmisVar) aySecim = null;
 
   if (isDateRowMode){
     const sync = () => {
@@ -3965,6 +4099,8 @@ let ayGosterilen = null; // önizlemede gösterilen ayın sekmesi (yeniden hesap
 
 // Tek dönemin hesabı (dinamik sekmeler resolvedTabs'tan). oku: aynı Hesapla içinde aynı aralığı bir kez okur.
 async function projeHesapla(takimSecili, oku){
+  if (hamKip === 'gecmis' && !aySecim) throw new Error('Geçmiş aylar henüz okunmadı.');
+  if (hamKip === 'gecmis') return gecmisHesapla(resolvedTabs[aySecim.kaynakAdi]);
   const kaynaklar = kaynaklarConfigAll.filter(k => k.proje === currentProject);
   const hesaplamalar = hesaplamalarConfigAll.filter(h => h.proje === currentProject);
   if (!kaynaklar.length) throw new Error('Bu proje için "Kaynaklar" sekmesinde hiç satır tanımlı değil.');
@@ -4172,6 +4308,7 @@ function renderPreview(result){
 document.getElementById('writeBtn').addEventListener('click', async () => {
   const statusEl = document.getElementById('writeStatus');
   if (!lastComputeResult || !lastKaynaklarConfig){ return; }
+  if (hamKip === 'gecmis'){ statusEl.textContent = '✗ Geçmiş aylar yalnız Excel\'e aktarılır.'; statusEl.className = 'status err'; return; }
   if (lastKisiKaynakli){ statusEl.textContent = '✗ Kişi listesi kaynaktan (ör. VARDİYA) kurulduğu için satırlar Çıktı Şablonu sırasında değil; Sheets\'e yazmak referans listeyi bozar. "Excel\'e Aktar"ı kullan.'; statusEl.className = 'status err'; return; }
   const ciktiCfg = lastKaynaklarConfig.find(k => k.rolu === 'Çıktı Şablonu');
   const tab = (!ciktiCfg.sekmeAdi || ciktiCfg.sekmeAdi.startsWith('(')) ? resolvedTabs[ciktiCfg.kaynakAdi] : ciktiCfg.sekmeAdi;
@@ -4435,6 +4572,7 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
         : [{ ad: sanitizeSheetName(k.kaynakAdi), kd: sonuclar[sonuclar.length - 1].kaynaklarData[k.kaynakAdi] }];
       parcalar.forEach(pc => {
         const sheet = wb.addWorksheet(pc.ad);
+        if (k.tip === 'HamRapor'){ hamSayfaYaz(sheet, hamVeri[k.kaynakAdi], pc.kd); kaynakSayfalari.push(sheet); return; }
         const fullRows = [pc.kd.header, ...pc.kd.rows];
         fullRows.forEach((row, ri) => { sheet.getRow(ri + 1).values = row; });
         kaynakSayfalari.push(sheet);
@@ -4445,7 +4583,9 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
     const ciktiSayfalari = [];
     for (let si = 0; si < sonuclar.length; si++){
       const { result, kaynaklarData, tab } = sonuclar[si];
-      const ws = wb.addWorksheet(sanitizeSheetName(tab || currentProject || 'Cikti'));
+      const ws = wb.addWorksheet(sanitizeSheetName(tab || hamAyAdi(kaynaklar) || currentProject || 'Cikti'));
+      const tarihli = !!result.degerOlarak || kaynaklar.some(k => k.tip === 'HamRapor');   // Tarih sütunu gerçek Excel tarihi
+      if (tarihli) ws.views = [{ showGridLines: false }];
       ciktiSayfalari.push(ws);
       const headerRow = ws.getRow(1);
       result.columns.forEach(c => {
@@ -4475,15 +4615,18 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
             cell.value = formula ? { formula } : (r.updates[c.col] ?? null);
           } else if (c.kind === 'hesaplama'){
             const h = hesaplamaByLabel.get(c.label);
-            if (h && h.aktarimTuru === 'Formüllü'){
+            if (h && h.aktarimTuru === 'Formüllü' && !result.degerOlarak){
               const formula = buildExcelFormulaForRow(h.formul, ctx);
-              cell.value = formula ? { formula } : (r.updates[c.col] ?? null);
+              // tarihli (ham rapor) projede sonuç da yazılır: Korumalı Görünüm'de ve telefonda da sayılar görünsün
+              const sonuc = r.updates[c.col] ?? '';
+              cell.value = formula ? (tarihli ? { formula, result: typeof sonuc === 'number' ? +sonuc.toPrecision(15) : sonuc } : { formula }) : (r.updates[c.col] ?? null);
             } else {
               cell.value = r.updates[c.col] ?? null;
             }
           } else {
             const val = coerceNumberIfNumeric(origRow[c.col]);
             cell.value = (val === undefined || val === null) ? null : val;
+            if (tarihli && c.col === result.ciktiKeyCol && hamTarih(val)){ cell.value = new Date(hamGunNo(hamTarih(val)) * 86400000); cell.numFmt = 'dd.mm.yyyy'; }
           }
           applyCellStyle(cell, formatState.veriPerCol[normalizeLabelKey(c.label)] || formatState.veri);
           // Hesaplamalar'da bu sütun için (F sütunu) bir Sayı Formatı tanımlıysa, genel
@@ -4537,6 +4680,8 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
         applyColumnWidths(ws, genislikCikti, maxOutputCol);
       }
 
+      if (tarihli) hamCiktiBitir(ws, result, hesaplamaByLabel, !document.getElementById('exportAsTableChk').checked);
+
       // "Excel Tablosu olarak oluştur" işaretliyse — TÜM biçimlendirme (başlık/veri rengi,
       // koşullu biçimlendirme, hücre-bazlı biçim) bittikten SONRA, en son adım olarak tabloya
       // çeviriyoruz (test edildi: bu sıra renklere/kurallara dokunmuyor). Hiçbir sütun için
@@ -4573,8 +4718,7 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
     }   // ay döngüsü sonu
 
     // Kişi listesi kaynaktan kurulan projede (puantaj) hiçbir formülün bakmadığı kaynak kopyaları dosyaya girmez (13.12.2026)
-    // Ham rapor yapıştırılan projede (Gelen Çağrı Dağılımı) de aynı: ham veri sayfası dosyada olmaz (31.12.2026)
-    if (lastKisiKaynakli || kaynaklar.some(k => k.tip === 'HamRapor')){
+    if (lastKisiKaynakli){
       const metin = [];
       ciktiSayfalari.forEach(w => {
         w.eachRow(row => row.eachCell(c => { const v = c.value; if (v && typeof v === 'object' && typeof v.formula === 'string') metin.push(v.formula); }));
@@ -4588,14 +4732,15 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    const donemAdi = sonuclar[0].tab ? (coklu ? `${sonuclar[0].tab}_${sonuclar[sonuclar.length - 1].tab}` : sonuclar[0].tab) : new Date().toISOString().slice(0, 10);
+    const donemAdi = hamAyAdi(kaynaklar) ? hamAyAdi(kaynaklar) : sonuclar[0].tab ? (coklu ? `${sonuclar[0].tab}_${sonuclar[sonuclar.length - 1].tab}` : sonuclar[0].tab) : new Date().toISOString().slice(0, 10);
     a.download = `${(currentProject || 'export').replace(/[^\w\-ığüşöçİĞÜŞÖÇ ]/g, '')}-${donemAdi.replace(/[^\w\-ığüşöçİĞÜŞÖÇ ]/g, '')}.xlsx`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(a.href);
-    statusEl.textContent = `✓ İndirildi (${coklu ? sonuclar.length + ' ay, ' : ''}${wb.worksheets.length} sayfa, gerçek formüllerle).`;
+    statusEl.textContent = `✓ İndirildi (${coklu ? sonuclar.length + ' ay, ' : ''}${wb.worksheets.length} sayfa${hamKip === 'gecmis' ? '' : ', gerçek formüllerle'}).`;
     statusEl.className = 'status ok';
+    if (hamKip === 'ham' && kaynaklar.some(k => k.tip === 'HamRapor')) await gecmisKaydet(lastComputeResult, statusEl);
   } catch (err){
     statusEl.textContent = '✗ ' + err.message;
     statusEl.className = 'status err';

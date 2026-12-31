@@ -79,6 +79,10 @@
   .kil-esles{ background:#FFF3B0; border-radius:2px; }
   .card{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:18px; box-shadow:0 1px 3px rgba(20,30,60,0.06); }
   .card h2{ font-size:15px; margin:0 0 12px; color:var(--text); }
+  .ham-kutu{ flex:1 1 420px; min-width:0; align-self:flex-start; }
+  .ham-bas{ display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:13px; }
+  .ham-bas b{ margin-right:auto; }
+  .ham-kutu textarea{ width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text); font-family:Consolas, monospace; font-size:12px; white-space:pre; overflow:auto; resize:vertical; }
   .card .hint{ color:var(--dim); font-size:12.5px; margin-bottom:14px; line-height:1.6; }
 
   .btn{ background:var(--panel2); border:1px solid var(--line); color:var(--text); padding:9px 16px; border-radius:8px; font-size:13px; cursor:pointer; }
@@ -1403,6 +1407,7 @@ const TAB_PROJELER = 'Projeler';
 const TAB_KAYNAKLAR = 'Kaynaklar';
 const TAB_HESAPLAMALAR = 'Hesaplamalar';
 const TAB_SABLONLAR = 'Sablonlar';
+const TAB_HAMVERI = 'HAM VERİ SÜTUNLARI';   // HamRapor tipi kaynaklar: hangi sütun raporda hangi başlıkla geliyor (31.12.2026)
 
 // ============================================================================
 // ===== HESAPLAMA MOTORU (saf JS — ağ bağlantısı yok, tamamen test edilebilir) =====
@@ -3227,6 +3232,8 @@ let authPageActive = false;
 let authHeader = [];   // Yetkilendirme Sheet'inin başlık satırı
 let authRows = [];     // her satır: header ile aynı uzunlukta dizi (metin/TRUE-FALSE)
 let resolvedTabs = {};         // kaynakAdi -> secilen sekme adi (dinamik sekmeli kaynaklar icin)
+let hamSutunlarAll = [];        // HAM VERİ SÜTUNLARI satırları
+let hamVeri = {};               // kaynakAdi -> hamRaporOku sonucu (HamRapor tipi kaynaklar)
 let uploadedKaynakData = {};   // kaynakAdi -> ham 2B dizi (YuklenenDosya tipi kaynaklar icin)
 
 // ============================================================================
@@ -3492,6 +3499,8 @@ async function loadConfigAndSidebar(){
     ]);
     projeler = projRows.map(parseProjeRow).filter(p => p.ad && p.sira !== null).sort((a, b) => a.sira - b.sira);
     kaynaklarConfigAll = kaynakRows.map(parseKaynakRow).filter(k => k.proje && k.kaynakAdi);
+    hamSutunlarAll = kaynaklarConfigAll.some(k => k.tip === 'HamRapor')
+      ? (await getSheetValues(CONFIG_SHEET_ID, `'${TAB_HAMVERI}'!A2:G200`)).map(parseHamSutunRow).filter(h => h.proje && h.kaynakAdi && h.sutun) : [];
     hesaplamalarConfigAll = hesRows.map(parseHesaplamaRow).filter(h => h.proje && h.sutunAdi);
     await loadUserPermissions(); // projeler artık dolu, proje-bazlı yetki sütunları eşleştirilebilir
     renderSidebar();
@@ -3554,6 +3563,7 @@ function selectProject(projeAdi){
   document.getElementById('page-yoklama').style.display = 'none';
   resolvedTabs = {};
   uploadedKaynakData = {};
+  hamVeri = {};
   lastComputeResult = null;
   lastKaynaklarData = null;
   selectedDateRange = null;
@@ -3623,6 +3633,199 @@ function aySeciciKur(kutu, kaynakAdi, tabs, onceki){
   resolvedTabs[kaynakAdi] = [...aySecim.secili][0];
 }
 
+// ============================================================================
+// ===== HAM RAPOR (31.12.2026) — Kaynaklar'da Tip = "HamRapor" =====
+// Sistem ekranından kopyalanıp yapıştırılan (ya da Excel olarak inen) rapor. Sayfa bölünmesi, tekrar eden başlık, alt bilgi
+// ve toplam satırları ayıklanır; yalnız tarihli satırlar alınır. Hangi sütunun raporda hangi başlıkla geldiği
+// HAM VERİ SÜTUNLARI sekmesindedir: A Proje, B Kaynak, C Sütun (Hesaplamalar'daki ad), D Rapordaki Başlıklar ("; " ile,
+// önce yazılan önceliklidir), E Tür (Tarih / Sayı / Süre → saniye), F Zorunlu, G Kontrol (ör. "A + B": satırda tutmazsa uyarı;
+// Tarih satırında: raporun altında satır sayısını veren yazı, ör. "Kayıt Sayısı").
+// ============================================================================
+function parseHamSutunRow(r){
+  return { proje: normalizeKey(r[0]), kaynakAdi: normalizeKey(r[1]), sutun: normalizeKey(r[2]),
+    basliklar: normalizeKey(r[3]).split(';').map(hamBaslik).filter(Boolean), tur: trUpper(r[4]),
+    zorunlu: trUpper(r[5]) === 'EVET', kontrol: normalizeKey(r[6]).split('+').map(x => x.trim()).filter(Boolean) };
+}
+function hamBaslik(v){ return String(v == null ? '' : v).replace(/[\s\u00a0]+/g, ' ').trim().toLocaleUpperCase('tr-TR'); }
+const HAM_EXCEL_SIFIR = Date.UTC(1899, 11, 30);
+function hamTarih(v){   // → "GG.AA.YYYY" ya da null
+  let y, a, g;
+  if (v instanceof Date){ y = v.getUTCFullYear(); a = v.getUTCMonth() + 1; g = v.getUTCDate(); }
+  else {
+    const s = String(v == null ? '' : v).trim();
+    let m = s.match(/^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})(?:[ T]\d.*)?$/);
+    if (m){ y = +m[1]; a = +m[2]; g = +m[3]; }
+    else if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})(?: \d.*)?$/))){ y = +m[3]; a = +m[2]; g = +m[1]; }
+    else return null;
+  }
+  const d = new Date(Date.UTC(y, a - 1, g));
+  if (y < 2000 || d.getUTCMonth() !== a - 1 || d.getUTCDate() !== g) return null;
+  return `${String(g).padStart(2, '0')}.${String(a).padStart(2, '0')}.${y}`;
+}
+function hamSure(v){   // "00:02:14" / Excel saati / saniye → saniye; okunamazsa null
+  if (v instanceof Date) return Math.round((v.getTime() - HAM_EXCEL_SIFIR) / 10) / 100;
+  if (typeof v === 'number') return v;
+  const s = String(v).trim(), m = s.match(/^(\d+):(\d{1,2}):(\d{1,2}(?:[.,]\d+)?)$/);
+  if (m) return +m[1] * 3600 + +m[2] * 60 + parseFloat(m[3].replace(',', '.'));
+  return /^\d+([.,]\d+)?$/.test(s) ? parseFloat(s.replace(',', '.')) : null;
+}
+function hamGunNo(t){ const [g, a, y] = t.split('.').map(Number); return Date.UTC(y, a - 1, g) / 86400000; }
+function hamGunYaz(n){ const d = new Date(n * 86400000); return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${d.getUTCFullYear()}`; }
+
+// hucreler: 2B dizi. Döner: { rows:[başlık, ...satırlar] (motorun okuduğu biçim), gunler, uyari, toplamlar }
+function hamRaporOku(hucreler, sutunlar, kaynakAdi){
+  const tarihS = sutunlar.find(h => h.tur === 'TARİH');
+  if (!tarihS) throw new Error(`"${TAB_HAMVERI}" sekmesinde "${kaynakAdi}" için Tarih satırı yok.`);
+  const veriS = sutunlar.filter(h => h !== tarihS);
+  const satirSayisiYazi = tarihS.kontrol.map(hamBaslik);
+  let harita = null, enIyiEksik = null, altSatir = null;
+  const gunler = new Map(), uyari = [], altToplam = new Map();
+  for (const satir of hucreler){
+    const bas = (satir || []).map(hamBaslik);
+    const yer = h => { for (const b of h.basliklar){ const i = bas.indexOf(b); if (i >= 0) return i; } return -1; };
+    if (yer(tarihS) >= 0){   // başlık satırı (sayfa bölününce tekrar eder)
+      const m = new Map([[tarihS, yer(tarihS)]]);
+      veriS.forEach(h => m.set(h, yer(h)));
+      const eksik = veriS.filter(h => h.zorunlu && m.get(h) < 0);
+      if (!eksik.length){ harita = m; continue; }
+      if (!enIyiEksik || eksik.length < enIyiEksik.length) enIyiEksik = eksik;
+    }
+    if (!harita) continue;
+    const t = hamTarih(satir[harita.get(tarihS)]);
+    if (!t){   // rapor altındaki "Başlık  değer" toplam satırı: kontrol için saklanır
+      const dolu = (satir || []).filter(x => x !== undefined && x !== null && String(x).trim() !== '');
+      if (dolu.length === 2){
+        const h = veriS.find(x => x.tur === 'SAYI' && x.basliklar.includes(hamBaslik(dolu[0]))), n = coerceNumberIfNumeric(dolu[1]);
+        if (typeof n === 'number' && satirSayisiYazi.includes(hamBaslik(dolu[0]))) altSatir = n;
+        else if (h && typeof n === 'number') altToplam.set(h, n);
+      }
+      continue;
+    }
+    const deger = new Map();
+    veriS.forEach(h => {
+      const i = harita.get(h), ham = i < 0 ? '' : satir[i];
+      if (ham === undefined || ham === null || String(ham).trim() === ''){
+        deger.set(h, '');
+        if (h.zorunlu) uyari.push(`${kaynakAdi} ${t}: "${h.sutun}" boş.`);
+        return;
+      }
+      const n = h.tur === 'SÜRE' ? hamSure(ham) : coerceNumberIfNumeric(ham);
+      if (typeof n !== 'number' || isNaN(n)){ deger.set(h, ''); uyari.push(`${kaynakAdi} ${t}: "${h.sutun}" okunamadı (${ham}).`); }
+      else deger.set(h, n);
+    });
+    if (gunler.has(t)){
+      if (veriS.some(h => (gunler.get(t).get(h) || 0) !== (deger.get(h) || 0))) uyari.push(`${kaynakAdi} ${t}: aynı gün iki kez ve farklı değerlerle var; ilki kullanıldı.`);
+      continue;
+    }
+    gunler.set(t, deger);
+  }
+  if (!harita){
+    if (enIyiEksik) throw new Error(`Raporda şu sütunlar bulunamadı: ${enIyiEksik.map(h => h.sutun).join(', ')}. Doğru raporu yapıştırdığını kontrol et.`);
+    throw new Error('Raporun başlık satırı bulunamadı. Tabloyu başlıklarıyla birlikte kopyala.');
+  }
+  if (!gunler.size) throw new Error('Başlık bulundu ama tarihli satır yok.');
+  gunler.forEach((d, t) => veriS.filter(h => h.kontrol.length).forEach(h => {
+    const v = d.get(h); if (typeof v !== 'number') return;
+    const top = h.kontrol.reduce((x, ad) => { const k = veriS.find(z => z.sutun === ad), n = k && d.get(k); return x + (typeof n === 'number' ? n : 0); }, 0);
+    if (top !== v) uyari.push(`${kaynakAdi} ${t}: ${h.sutun} ${v.toLocaleString('tr-TR')}, ${h.kontrol.join(' + ')} ise ${top.toLocaleString('tr-TR')}.`);
+  }));
+  const toplam = h => [...gunler.values()].reduce((x, d) => x + (typeof d.get(h) === 'number' ? d.get(h) : 0), 0);
+  altToplam.forEach((n, h) => { const top = toplam(h); if (top !== n) uyari.push(`${kaynakAdi}: rapor altındaki toplam ${n.toLocaleString('tr-TR')}, satırların toplamı ${top.toLocaleString('tr-TR')} — eksik satır olabilir.`); });
+  if (altSatir !== null && altSatir !== gunler.size) uyari.push(`${kaynakAdi}: rapor altında ${altSatir} satır yazıyor, ${gunler.size} gün okundu — eksik satır olabilir.`);
+  const sirali = [...gunler.keys()].sort((a, b) => hamGunNo(a) - hamGunNo(b));
+  const ilkSayi = veriS.find(h => h.tur === 'SAYI' && h.zorunlu);
+  return {
+    rows: [[tarihS.sutun, ...veriS.map(h => h.sutun)], ...sirali.map(t => [t, ...veriS.map(h => gunler.get(t).get(h))])],
+    gunler: sirali, uyari, ozet: ilkSayi ? `${ilkSayi.sutun} toplamı ${toplam(ilkSayi).toLocaleString('tr-TR')}` : '',
+  };
+}
+
+async function hamDosyaOku(file, sutunlar, kaynakAdi){
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(await file.arrayBuffer()); }
+  catch (e){ throw new Error('Dosya okunamadı. Eski .xls ise Excel\'de açıp .xlsx olarak kaydet ya da tabloyu kopyalayıp yapıştır.'); }
+  let hata = null;
+  for (const ws of wb.worksheets){   // rapor hangi sayfadaysa o
+    const hucreler = [];
+    ws.eachRow({ includeEmpty: false }, r => {
+      const v = [];
+      r.eachCell({ includeEmpty: false }, (c, i) => {
+        let x = c.value;
+        if (x && typeof x === 'object' && !(x instanceof Date)) x = x.richText ? x.richText.map(p => p.text).join('') : (x.result !== undefined ? x.result : x.text);
+        // birleştirilmiş hücre: değer yalnız ilk hücrede kalsın
+        if (c.isMerged && c.master && c.master.address !== c.address) x = '';
+        v[i - 1] = x;
+      });
+      hucreler.push(Array.from(v, x => x === undefined ? '' : x));
+    });
+    try { return hamRaporOku(hucreler, sutunlar, kaynakAdi); } catch (e){ if (!hata || /şu sütunlar/.test(e.message)) hata = e; }
+  }
+  throw hata || new Error('Dosyada sayfa yok.');
+}
+
+// Yapıştırma kutuları: her değişiklikte hemen okunur, altında özet yazar; tarih aralığı okunan veriye ayarlanır.
+function hamKutulariBagla(row){
+  row.querySelectorAll('[data-ham]').forEach(kutu => {
+    const ad = kutu.getAttribute('data-ham'), metin = kutu.querySelector('[data-ham-metin]'), dosya = kutu.querySelector('[data-ham-dosya]'), durum = kutu.querySelector('[data-ham-durum]');
+    const sutunlar = hamSutunlarAll.filter(h => h.proje === currentProject && h.kaynakAdi === ad);
+    const yaz = (t, s) => { durum.textContent = t; durum.className = 'status' + (s ? ' ' + s : ''); };
+    const goster = (kaynak) => {
+      const v = hamVeri[ad]; if (!v) return;
+      yaz(`✓ ${kaynak ? kaynak + ' · ' : ''}${v.gunler.length} gün · ${v.gunler[0]} – ${v.gunler[v.gunler.length - 1]} · ${v.ozet}` + (v.uyari.length ? `\n⚠ ${v.uyari.slice(0, 5).join('\n⚠ ')}${v.uyari.length > 5 ? `\n… (+${v.uyari.length - 5})` : ''}` : ''), v.uyari.length ? 'warn' : 'ok');
+    };
+    const eskit = () => {   // veri değişti: önceki hesap artık bu veriye ait değil
+      lastComputeResult = null; aySonuclari = [];
+      document.getElementById('previewCard').style.display = 'none'; document.getElementById('outputCard').style.display = 'none';
+      document.getElementById('computeStatus').textContent = '';
+    };
+    const uygula = async (oku, kaynak) => {
+      delete hamVeri[ad]; eskit();
+      const no = kutu.hamNo = (kutu.hamNo || 0) + 1;
+      try { const v = await oku(); if (no !== kutu.hamNo) return; hamVeri[ad] = v; hamAralikAyarla(); goster(kaynak); }
+      catch (e){ if (no === kutu.hamNo) yaz('✗ ' + e.message, 'err'); }
+    };
+    metin.addEventListener('input', () => {
+      dosya.value = '';
+      if (!metin.value.trim()){ kutu.hamNo = (kutu.hamNo || 0) + 1; delete hamVeri[ad]; eskit(); yaz(''); return; }
+      const hucreler = metin.value.replace(/\r/g, '').split('\n').map(s => s.split('\t'));
+      uygula(async () => hamRaporOku(hucreler, sutunlar, ad), '');
+    });
+    dosya.addEventListener('change', () => {
+      const f = dosya.files[0]; if (!f) return;
+      metin.value = ''; yaz('Dosya okunuyor…');
+      uygula(() => hamDosyaOku(f, sutunlar, ad), f.name);
+    });
+    kutu.querySelector('[data-ham-temizle]').addEventListener('click', () => { metin.value = ''; metin.dispatchEvent(new Event('input')); });
+    goster('');
+  });
+}
+function hamAralikAyarla(){
+  const n = Object.values(hamVeri).flatMap(v => [v.gunler[0], v.gunler[v.gunler.length - 1]]).sort((a, b) => hamGunNo(a) - hamGunNo(b));
+  if (!n.length || !selectedDateRange) return;
+  const [, a1, y1] = n[0].split('.').map(Number), [, a2, y2] = n[n.length - 1].split('.').map(Number);
+  selectedDateRange = { startYear: y1, startMonth: a1, endYear: y2, endMonth: a2 };
+  [['dateRangeStartMonth', a1], ['dateRangeStartYear', y1], ['dateRangeEndMonth', a2], ['dateRangeEndYear', y2]].forEach(([id, d]) => {
+    const e = document.getElementById(id); if (!e) return;
+    if (![...e.options].some(o => +o.value === d)) e.add(new Option(d, d));
+    e.value = d;
+  });
+}
+// Önizleme uyarıları: rapor okuma uyarıları + seçilen aralıkta (düne kadar) verisi olmayan hafta içi günler
+function hamUyarilar(kaynaklar){
+  const l = kaynaklar.filter(k => k.tip === 'HamRapor' && hamVeri[k.kaynakAdi]);
+  const out = l.flatMap(k => hamVeri[k.kaynakAdi].uyari);
+  if (!selectedDateRange) return out;
+  const r = selectedDateRange, bugun = new Date();
+  const bas = Date.UTC(r.startYear, r.startMonth - 1, 1) / 86400000;
+  const son = Math.min(Date.UTC(r.endYear, r.endMonth, 0), Date.UTC(bugun.getFullYear(), bugun.getMonth(), bugun.getDate() - 1)) / 86400000;
+  l.forEach(k => {
+    const var_ = new Set(hamVeri[k.kaynakAdi].gunler.map(hamGunNo)), eksik = [];
+    for (let n = bas; n <= son; n++){ const g = new Date(n * 86400000).getUTCDay(); if (g !== 0 && g !== 6 && !var_.has(n)) eksik.push(hamGunYaz(n)); }
+    if (eksik.length) out.push(`${k.kaynakAdi}: ${eksik.length} hafta içi günün verisi yok (resmî tatil değilse eksik): ${eksik.join(', ')}`);
+  });
+  return out;
+}
+
 let selectedDateRange = null; // { startYear, startMonth, endYear, endMonth } ya da null
 function renderKaynakSecim(){
   const card = document.getElementById('kaynakSecimCard');
@@ -3630,13 +3833,18 @@ function renderKaynakSecim(){
   const kaynaklar = kaynaklarConfigAll.filter(k => k.proje === currentProject);
   const dynamicOnes = kaynaklar.filter(k => k.tip === 'Sheets' && (!k.sekmeAdi || k.sekmeAdi.startsWith('(')));
   const fileOnes = kaynaklar.filter(k => k.tip === 'YuklenenDosya');
+  const hamOnes = kaynaklar.filter(k => k.tip === 'HamRapor');
   const ciktiCfg = kaynaklar.find(k => k.rolu === 'Çıktı Şablonu');
   const isDateRowMode = !!(ciktiCfg && isDatePeriyot(ciktiCfg.periyotDeseni));
 
-  if (!dynamicOnes.length && !fileOnes.length && !isDateRowMode){ card.style.display = 'none'; return; }
+  if (!dynamicOnes.length && !fileOnes.length && !hamOnes.length && !isDateRowMode){ card.style.display = 'none'; return; }
   card.style.display = 'block';
   card.querySelector('h2').textContent = '1. Kaynak Sekmelerini Seç';
   card.querySelector('.hint').textContent = 'Bu projenin bazı kaynakları için hangi sekmenin kullanılacağı her seferinde seçilir (örn. hangi ay).';
+  if (hamOnes.length){
+    card.querySelector('h2').textContent = '1. Ham Veriyi Yapıştır';
+    card.querySelector('.hint').textContent = 'Raporu sistem ekranından kopyalayıp yapıştır ya da Excel dosyasını seç. Tarih aralığı yapıştırdığın veriye göre kendiliğinden ayarlanır.';
+  }
 
   const now = new Date();
   if (isDateRowMode && !selectedDateRange){
@@ -3647,7 +3855,7 @@ function renderKaynakSecim(){
   const ayOpts = (sel) => AY_ISIMLERI.map((ad, i) => `<option value="${i + 1}" ${i + 1 === sel ? 'selected' : ''}>${ad}</option>`).join('');
 
   const dateRangeHtml = isDateRowMode ? `
-    <div>
+    <div${hamOnes.length ? ' style="flex:1 1 100%;"' : ''}>
       <div style="font-size:11px; color:var(--dim); margin-bottom:4px;">${ciktiCfg.kaynakAdi} — Tarih Aralığı (Sheets'e yazılmaz, sadece bellekte üretilir)</div>
       <div class="row" style="gap:6px;">
         <select id="dateRangeStartMonth">${ayOpts(selectedDateRange.startMonth)}</select>
@@ -3666,7 +3874,15 @@ function renderKaynakSecim(){
     <div>
       <div style="font-size:11px; color:var(--dim); margin-bottom:4px;">${k.kaynakAdi} (dosya yükle)</div>
       <input type="file" data-kaynak-file="${k.kaynakAdi}" accept=".xlsx,.xls">
+    </div>`).join('') + hamOnes.map(k => `
+    <div class="ham-kutu" data-ham="${ykEsc(k.kaynakAdi)}">
+      <div class="ham-bas"><b>${ykEsc(k.kaynakAdi)}</b>
+        <label class="btn" style="cursor:pointer;">📂 Excel Seç<input type="file" data-ham-dosya accept=".xlsx,.xlsm" style="display:none;"></label>
+        <button class="btn" type="button" data-ham-temizle>Temizle</button></div>
+      <textarea data-ham-metin rows="6" spellcheck="false" placeholder="${ykEsc(k.kaynakAdi)} raporunu buraya yapıştır (Ctrl+V)…"></textarea>
+      <div class="status" data-ham-durum></div>
     </div>`).join('');
+  hamKutulariBagla(row);
 
   if (isDateRowMode){
     const sync = () => {
@@ -3688,6 +3904,7 @@ function renderKaynakSecim(){
     const sel = row.querySelector(`[data-kaynak-select="${k.kaynakAdi}"]`);
     try {
       const tabs = await getSheetTabNames(k.sheetId);
+      if (projeSatiri.ad !== currentProject) return;   // beklerken başka projeye geçildi: o projenin ay seçimine karışmasın
       // Kişi listesi kaynağı (puantaj) ve bütün sekmeleri "AY-YIL" ise: çoklu ay seçici (13.12.2026)
       if (!aySecim && projeSatiri.kisiKaynagi === k.kaynakAdi && !isDateRowMode && tabs.length && tabs.every(t => aySekmeCoz(t))){
         aySeciciKur(sel.parentElement, k.kaynakAdi, tabs, oncekiAySecim);
@@ -3756,7 +3973,10 @@ async function projeHesapla(takimSecili, oku){
   const kaynaklarData = {};
   for (const k of kaynaklar){
     let rows;
-    if (k.tip === 'YuklenenDosya'){
+    if (k.tip === 'HamRapor'){
+      if (!hamVeri[k.kaynakAdi]) throw new Error(`"${k.kaynakAdi}" raporunu henüz yapıştırmadın.`);
+      rows = hamVeri[k.kaynakAdi].rows;
+    } else if (k.tip === 'YuklenenDosya'){
       rows = uploadedKaynakData[k.kaynakAdi];
       if (!rows) throw new Error(`"${k.kaynakAdi}" için henüz bir dosya yüklemedin.`);
     } else {
@@ -3814,7 +4034,7 @@ async function projeHesapla(takimSecili, oku){
     }
   }
   const result = computeGeneric(kaynaklarData, kaynaklar, hesaplamalar, ciktiRows, anahtarAdi);
-  result.warnings.unshift(...kisiUyarilar);
+  result.warnings.unshift(...kisiUyarilar, ...hamUyarilar(kaynaklar));
   result.atilanKolonlar = atilanKolonlar;
   result.hucreBicim = atilanKolonlar.length ? hucreBicimKaydir(hucreBazliBicim, atilanKolonlar) : hucreBazliBicim;
   result.genislik = atilanKolonlar.length ? genislikKaydir(sutunGenislikleri, atilanKolonlar) : sutunGenislikleri;
@@ -4353,7 +4573,8 @@ document.getElementById('exportExcelBtn').addEventListener('click', async () => 
     }   // ay döngüsü sonu
 
     // Kişi listesi kaynaktan kurulan projede (puantaj) hiçbir formülün bakmadığı kaynak kopyaları dosyaya girmez (13.12.2026)
-    if (lastKisiKaynakli){
+    // Ham rapor yapıştırılan projede (Gelen Çağrı Dağılımı) de aynı: ham veri sayfası dosyada olmaz (31.12.2026)
+    if (lastKisiKaynakli || kaynaklar.some(k => k.tip === 'HamRapor')){
       const metin = [];
       ciktiSayfalari.forEach(w => {
         w.eachRow(row => row.eachCell(c => { const v = c.value; if (v && typeof v === 'object' && typeof v.formula === 'string') metin.push(v.formula); }));

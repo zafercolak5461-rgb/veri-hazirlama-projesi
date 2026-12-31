@@ -3681,6 +3681,24 @@ function hamSure(v){   // "00:02:14" / Excel saati / saniye → saniye; okunamaz
 function hamGunNo(t){ const [g, a, y] = t.split('.').map(Number); return Date.UTC(y, a - 1, g) / 86400000; }
 function hamGunYaz(n){ const d = new Date(n * 86400000); return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${d.getUTCFullYear()}`; }
 
+// Ekrandan kopyada başlık hücreleri satırlara bölünmüş gelebilir ("Çağrı / Kuyruğu / Gelen"): "Tarih" ile başlayan satırdan
+// ilk tarihli satıra kadar olan parçalar tek başlık satırında birleştirilir.
+function hamBaslikBirlestir(hucreler, tarihS){
+  const out = [], tarihliMi = r => (r || []).some(x => hamTarih(x)), dolu = r => (r || []).some(x => hamBaslik(x));
+  for (let i = 0; i < hucreler.length; i++){
+    const r = hucreler[i] || [];
+    if (!tarihS.basliklar.includes(hamBaslik(r[0])) || tarihliMi(r)){ out.push(r); continue; }
+    let j = i + 1;
+    while (j < hucreler.length && j - i <= 40 && !tarihliMi(hucreler[j])) j++;
+    const parca = hucreler.slice(i + 1, j);
+    if (j >= hucreler.length || !tarihliMi(hucreler[j]) || !parca.some(dolu)){ out.push(r); continue; }
+    const tek = r.slice();
+    parca.filter(dolu).forEach(p => { tek[tek.length - 1] = `${tek[tek.length - 1] ?? ''} ${p[0] ?? ''}`; tek.push(...p.slice(1)); });
+    out.push(tek); i = j - 1;
+  }
+  return out;
+}
+
 // hucreler: 2B dizi. Döner: { rows:[başlık, ...satırlar] (motorun okuduğu biçim), gunler, uyari, toplamlar }
 function hamRaporOku(hucreler, sutunlar, kaynakAdi){
   const tarihS = sutunlar.find(h => h.tur === 'TARİH');
@@ -3689,17 +3707,21 @@ function hamRaporOku(hucreler, sutunlar, kaynakAdi){
   const satirSayisiYazi = tarihS.kontrol.map(hamBaslik);
   let harita = null, enIyiEksik = null, altSatir = null;
   const gunler = new Map(), uyari = [], altToplam = new Map();
-  for (const satir of hucreler){
+  const bekleyen = [];   // ilk tam başlıktan önceki satırlar: ilk sayfanın başlığı kopyaya girmemiş olabilir, sonraki sayfanınki ona da uygulanır
+  for (const satir of hamBaslikBirlestir(hucreler, tarihS)){
     const bas = (satir || []).map(hamBaslik);
     const yer = h => { for (const b of h.basliklar){ const i = bas.indexOf(b); if (i >= 0) return i; } return -1; };
     if (yer(tarihS) >= 0){   // başlık satırı (sayfa bölününce tekrar eder)
       const m = new Map([[tarihS, yer(tarihS)]]);
       veriS.forEach(h => m.set(h, yer(h)));
       const eksik = veriS.filter(h => h.zorunlu && m.get(h) < 0);
-      if (!eksik.length){ harita = m; continue; }
+      if (!eksik.length){ harita = m; bekleyen.splice(0).forEach(satirIsle); continue; }
       if (!enIyiEksik || eksik.length < enIyiEksik.length) enIyiEksik = eksik;
     }
-    if (!harita) continue;
+    if (!harita){ bekleyen.push(satir || []); continue; }
+    satirIsle(satir || []);
+  }
+  function satirIsle(satir){
     const t = hamTarih(satir[harita.get(tarihS)]);
     if (!t){   // rapor altındaki "Başlık  değer" toplam satırı: kontrol için saklanır
       const dolu = (satir || []).filter(x => x !== undefined && x !== null && String(x).trim() !== '');
@@ -3708,7 +3730,7 @@ function hamRaporOku(hucreler, sutunlar, kaynakAdi){
         if (typeof n === 'number' && satirSayisiYazi.includes(hamBaslik(dolu[0]))) altSatir = n;
         else if (h && typeof n === 'number') altToplam.set(h, n);
       }
-      continue;
+      return;
     }
     const deger = new Map();
     veriS.forEach(h => {
@@ -3725,7 +3747,7 @@ function hamRaporOku(hucreler, sutunlar, kaynakAdi){
     });
     if (gunler.has(t)){
       if (veriS.some(h => (gunler.get(t).get(h) || 0) !== (deger.get(h) || 0))) uyari.push(`${kaynakAdi} ${t}: aynı gün iki kez ve farklı değerlerle var; ilki kullanıldı.`);
-      continue;
+      return;
     }
     gunler.set(t, deger);
   }
@@ -3798,7 +3820,7 @@ function hamKutulariBagla(row){
     metin.addEventListener('input', () => {
       dosya.value = '';
       if (!metin.value.trim()){ kutu.hamNo = (kutu.hamNo || 0) + 1; delete hamVeri[ad]; eskit(); yaz(''); return; }
-      const hucreler = metin.value.replace(/\r/g, '').split('\n').map(s => s.split('\t'));
+      const hucreler = metin.value.replace(/[\r"]/g, '').split('\n').map(s => s.split('\t'));
       uygula(async () => hamRaporOku(hucreler, sutunlar, ad), '');
     });
     dosya.addEventListener('change', () => {

@@ -1013,6 +1013,10 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
           <div class="row">
             <input type="text" id="kpPerAra" placeholder="Ara (ad, sicil)…" style="min-width:240px;">
             <span id="kpPerExLok" class="row" style="display:inline-flex;margin:0;" title="Seçilen lokasyonlar listelenir ve Excel'e aktarılır; hiçbiri seçili değilse hepsi"></span>
+            <span class="row" style="display:inline-flex;margin:0;padding-left:12px;border-left:1px solid var(--border,#d5dae3);" title="Listeyi ve Excel'i süzer; hiçbiri seçili değilse hepsi">
+              <label><input type="checkbox" class="kpPerScSec" value="var"> Sicili olanlar</label>
+              <label><input type="checkbox" class="kpPerScSec" value="yok"> Sicili olmayanlar</label>
+            </span>
             <button class="btn" id="kpPerEkleBtn">+ Kişi Ekle</button>
             <button class="btn ok" id="kpPerKaydet" disabled>💾 Kaydet</button>
             <button class="btn" id="kpPerYenile" title="Kaydedilmemiş değişiklikleri bırakır, tablodan yeniden okur">↻ Yenile</button>
@@ -12336,6 +12340,10 @@ function kpPerExLokCiz(){
   kutu.innerHTML = kpPerLokasyonlar().map(l => `<label><input type="checkbox" class="kpPerEx" value="${ykEsc(l)}"${once.has(l) ? ' checked' : ''}> ${ykEsc(l)}</label>`).join('');
   kutu.querySelectorAll('.kpPerEx').forEach(x => x.addEventListener('change', () => { kpPerCiz(); kpPerSayiYaz(); }));
 }
+// Sicil seçici: 'var' | 'yok' | '' (hiçbiri ya da ikisi seçili = hepsi)
+function kpPerSicilSecimi(){ const s = [...document.querySelectorAll('.kpPerScSec')].filter(x => x.checked).map(x => x.value); return s.length === 1 ? s[0] : ''; }
+function kpPerSicilUyar(p, secim){ return !secim || (secim === 'var') === !!String(p.sicil).trim(); }
+document.querySelectorAll('.kpPerScSec').forEach(x => x.addEventListener('change', () => { if (kpPer){ kpPerCiz(); kpPerSayiYaz(); } }));
 function kpPerSayiYaz(){ ykDurum('kpPerDurum', `${document.querySelectorAll('#kpPerTablo tr[data-i]').length} kişi.`, 'ok'); }
 // Lokasyon seçim sırasıyla, içinde ada göre. Adlardaki boşluk, bakanlık raporundaki gibi bölünmez boşluktur (U+00A0):
 // bu liste, rapordan gelen adlarla DÜŞEYARA yapılan dosyaya yapıştırılıyor; normal boşlukla adlar eşleşmez.
@@ -12366,16 +12374,17 @@ async function kpPerExcelUret(satirlar, baslik){
 }
 document.getElementById('kpPerExcelBtn').addEventListener('click', async () => {
   if (!kpPer) return;
-  const secili = kpPerExSecili(), lok = secili.length ? secili : kpPerLokasyonlar();
+  const secili = kpPerExSecili(), lok = secili.length ? secili : kpPerLokasyonlar(), sc = kpPerSicilSecimi();
+  const scAd = sc === 'var' ? 'Sicili Olan' : sc === 'yok' ? 'Sicili Olmayan' : '';
   const btn = document.getElementById('kpPerExcelBtn'); btn.disabled = true;
   try {
     ykDurum('kpPerDurum', 'Excel hazırlanıyor…');
-    const satirlar = kpPerExSatirlar((await kpTabloOku()).personel, lok);
-    if (!satirlar.length) throw new Error('Seçilen lokasyonda personel yok.');
-    const buf = await kpPerExcelUret(satirlar, `${lok.map(ykAnahtar).join(' - ')} PERSONEL LİSTESİ`);
+    const satirlar = kpPerExSatirlar((await kpTabloOku()).personel.filter(p => kpPerSicilUyar(p, sc)), lok);
+    if (!satirlar.length) throw new Error('Bu seçimde personel yok.');
+    const buf = await kpPerExcelUret(satirlar, `${lok.map(ykAnahtar).join(' - ')} ${scAd ? ykAnahtar(scAd) + ' ' : ''}PERSONEL LİSTESİ`);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = `Köpük Personel Listesi - ${lok.join(', ')}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+    a.download = `Köpük Personel Listesi - ${lok.join(', ')}${scAd ? ' - ' + scAd : ''}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     ykDurum('kpPerDurum', `✓ ${satirlar.length} kişi.${kpPerDegisti() ? ' Kaydedilmemiş değişikliklerin Excel\'de yok.' : ''}`, 'ok');
   } catch(err){ ykDurum('kpPerDurum', '✗ Excel oluşturulamadı: ' + err.message, 'err'); }
@@ -12412,10 +12421,10 @@ function kpPerKarsilastir(x, y, sorun){
 function kpPerCiz(){
   if (!kpPer) return;
   const ara = kpAdAnahtar(document.getElementById('kpPerAra').value), aras = document.getElementById('kpPerAra').value.trim();
-  const lokF = new Set(kpPerExSecili().map(ykAnahtar));
+  const lokF = new Set(kpPerExSecili().map(ykAnahtar)), scF = kpPerSicilSecimi();
   const lok = kpLokasyonlar(), sorun = kpPerSorunlar();
   const goster = kpPer.satirlar.map((p, i) => [p, i])
-    .filter(([p]) => kpPerFarkli(p) || ((!lokF.size || lokF.has(ykAnahtar(p.lokasyon))) && (!ara || kpAdAnahtar(p.ad).includes(ara) || String(p.sicil).includes(aras))))
+    .filter(([p]) => kpPerFarkli(p) || ((!lokF.size || lokF.has(ykAnahtar(p.lokasyon))) && kpPerSicilUyar(p, scF) && (!ara || kpAdAnahtar(p.ad).includes(ara) || String(p.sicil).includes(aras))))
     .sort((a, b) => kpPerSira(a[0]) - kpPerSira(b[0]) || kpPerKarsilastir(a[0], b[0], sorun));   // kaydedilmemiş yeniler, sonra değişenler üstte
   const t = document.getElementById('kpPerTablo');
   t.innerHTML = '<thead><tr>' + KP_PER_KOLON.map(([k, b]) => `<th data-k="${k}" title="Sıralamak için tıkla" style="cursor:pointer;">${b}${kpPerSirala.k === k ? (kpPerSirala.yon > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr></thead><tbody>' + goster.map(([p, i]) => {

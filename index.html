@@ -1051,6 +1051,7 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <label><input type="checkbox" class="kr-ex-lok" value="Gaziantep"> Gaziantep</label>
             <button class="btn" id="krExTum" type="button">Hepsini Seç</button>
             <button class="btn" id="krExcelBtn" title="Seçilen her lokasyon ayrı sayfada">⬇ Excel'e Aktar</button>
+            <button class="btn" id="krToplamBtn" title="İki sütun: kişi ve seçilen tarihlerdeki köpük toplamı; seçilen lokasyonlar tek listede">⬇ Köpük Toplamları</button>
           </div>
           <div class="prev-wrap kr-wrap" style="max-height:70vh;" id="krTabloWrap"></div>
         </div>
@@ -12246,6 +12247,56 @@ document.getElementById('krExcelBtn').addEventListener('click', async () => {
     a.download = `Personel Köpük ${t1}-${t2}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     ykDurum('krDurum', `✓ Excel oluşturuldu: ${lok.join(', ')} (her lokasyon ayrı sayfa).`, 'ok');
+  } catch(err){ ykDurum('krDurum', '✗ Excel oluşturulamadı: ' + err.message, 'err'); }
+  finally { btn.disabled = false; }
+});
+// ---------- Köpük Toplamları (01.01.2027): kişi | köpük toplamı, seçilen lokasyonlar tek listede ----------
+// Performans dosyasının KÖPÜK TALEP sayfasına (F1) yapıştırılan özet tablo: başlık satırı yok, sütun adları oradaki gibi.
+// Adlardaki boşluk bakanlık raporundaki gibi bölünmez boşluktur (U+00A0); Köpük Personel Listesi Excel'iyle aynı.
+function krToplamSatirlar(kopuk, lokasyonlar, t1, t2){
+  const m = new Map();
+  lokasyonlar.forEach(l => krModel(kopuk, null, l, t1, t2).satirlar.forEach(k => m.set(k.ad, (m.get(k.ad) || 0) + k.kopuk)));
+  return [...m].sort((a, b) => a[0].localeCompare(b[0], 'tr')).map(([ad, n]) => [ad.replace(/ /g, '\u00A0'), n]);
+}
+// Aralık tek ayın tamamıysa (içinde bulunulan ayda düne kadar) "Aralık 2026", değilse tarih aralığı
+function krDonemAdi(t1, t2){
+  const ertesi = ykTarihEkle(t2, 1), dun = ykTarihEkle(ykTarih(new Date()), -1);
+  const tam = t1.slice(0, 2) === '01' && t1.slice(3) === t2.slice(3) && (ertesi.slice(0, 2) === '01' || t2 === dun);
+  return tam ? `${AY_GORUNEN[Number(t1.slice(3, 5)) - 1]} ${t1.slice(6)}` : (t1 === t2 ? t1 : `${t1}-${t2}`);
+}
+async function krToplamExcelUret(satirlar, donem){
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Zafer Çolak'; wb.lastModifiedBy = 'Zafer Çolak'; wb.created = new Date(); wb.modified = new Date();
+  const ince = { style:'thin', color:{ argb:'FF000000' } }, kenar = { top:ince, left:ince, bottom:ince, right:ince };
+  const ws = wb.addWorksheet(donem.toLocaleUpperCase('tr-TR').slice(0, 31), { views: [{ state:'frozen', xSplit:1, ySplit:1, showGridLines:false }] });
+  [['Satır Etiketleri', 'Toplam Toplam']].concat(satirlar).forEach((r, i) => r.forEach((v, j) => {
+    const c = ws.getCell(i + 1, j + 1);
+    c.value = v; c.border = kenar; c.font = { name:'Calibri', size:11, bold: i === 0 };
+    c.alignment = { horizontal: i === 0 ? 'center' : j ? 'right' : 'left', vertical:'middle' };
+    if (i === 0) c.fill = { type:'pattern', pattern:'solid', fgColor:{ argb:'FFDDEBF7' } };
+  }));
+  ws.getColumn(1).width = Math.max(20, ...satirlar.map(r => r[0].length + 4)); ws.getColumn(2).width = 16;
+  return await wb.xlsx.writeBuffer();
+}
+document.getElementById('krToplamBtn').addEventListener('click', async () => {
+  const t1 = ykIsoToTarih(document.getElementById('krBas').value), t2 = ykIsoToTarih(document.getElementById('krSon').value);
+  const lok = [...document.querySelectorAll('.kr-ex-lok')].filter(x => x.checked).map(x => x.value);
+  if (!t1 || !t2){ ykDurum('krDurum', 'Tarih aralığı seç.', 'err'); return; }
+  if (ykSira(t2) < ykSira(t1)){ ykDurum('krDurum', 'Bitiş tarihi başlangıçtan önce olamaz.', 'err'); return; }
+  if (!lok.length){ ykDurum('krDurum', 'Excel için en az bir lokasyon seç.', 'err'); return; }
+  const btn = document.getElementById('krToplamBtn'); btn.disabled = true;
+  try {
+    ykDurum('krDurum', 'Köpük verisi okunuyor…');
+    const v = await authFetch(KP_URL(`'${KP_PER_KOPUK}'!A2:F`) + '?valueRenderOption=UNFORMATTED_VALUE');
+    const satirlar = krToplamSatirlar(v.values || [], lok, t1, t2), donem = krDonemAdi(t1, t2);
+    if (!satirlar.length) throw new Error('bu tarihlerde köpük kaydı yok.');
+    const buf = await krToplamExcelUret(satirlar, donem);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `${donem} Köpük Toplamları${lok.length === document.querySelectorAll('.kr-ex-lok').length ? '' : ' - ' + lok.join(', ')}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    ykDurum('krDurum', `✓ ${donem} · ${lok.join(', ')} · ${satirlar.length} kişi, toplam ${satirlar.reduce((x, r) => x + r[1], 0).toLocaleString('tr-TR')} köpük.`, 'ok');
   } catch(err){ ykDurum('krDurum', '✗ Excel oluşturulamadı: ' + err.message, 'err'); }
   finally { btn.disabled = false; }
 });

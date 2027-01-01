@@ -1018,6 +1018,13 @@ html.gorunum-beyaz .nav-grup::before, html.gorunum-beyaz .nav-grup::after{ conte
             <button class="btn" id="kpPerYenile" title="Kaydedilmemiş değişiklikleri bırakır, tablodan yeniden okur">↻ Yenile</button>
             <span id="kpPerDurum" class="status" style="margin:0;"></span>
           </div>
+          <div class="row" style="margin-top:8px;">
+            <span title="Seçilen lokasyonların personeli tek sayfada: Sicil, Personel, Lokasyon">Excel lokasyonları:</span>
+            <span id="kpPerExLok" class="row" style="display:inline-flex;margin:0;"></span>
+            <button class="btn" id="kpPerExTum" type="button">Hepsini Seç</button>
+            <button class="btn" id="kpPerExcelBtn" title="Tabloda kayıtlı liste indirilir">⬇ Excel'e Aktar</button>
+            <span id="kpPerExDurum" class="status" style="margin:0;"></span>
+          </div>
           <div class="hint" style="margin:10px 0 0;">Değiştirdiğin satırlar sarı görünür; <b>Kaydet</b> deyince yalnız onlar tabloya yazılır (aynı satırın üzerine).</div>
           <div class="prev-wrap" style="max-height:none;"><table class="prev" id="kpPerTablo" style="width:auto;"></table></div>
         </div>
@@ -12324,10 +12331,72 @@ async function kpPerYukle(){
     const sel = document.getElementById('kpPerLok'), once = sel.value;
     sel.innerHTML = '<option value="">Tüm lokasyonlar</option>' + kpLokasyonlar().map(l => `<option>${ykEsc(l)}</option>`).join('');
     if ([...sel.options].some(o => o.value === once)) sel.value = once;
+    kpPerExLokCiz();
     ykDurum('kpPerDurum', `${kpPer.satirlar.length} kişi.`, 'ok');
     kpPerCiz();
   } catch(err){ ykDurum('kpPerDurum', '✗ ' + err.message, 'err'); }
 }
+// ---------- Excel'e Aktar (01.01.2027): Sicil | Personel | Lokasyon, seçilen lokasyonlar tek sayfada ----------
+function kpPerExSecili(){ return [...document.querySelectorAll('.kpPerEx')].filter(x => x.checked).map(x => x.value); }
+function kpPerExTumYazi(){
+  const k = [...document.querySelectorAll('.kpPerEx')];
+  document.getElementById('kpPerExTum').textContent = k.length && k.every(x => x.checked) ? 'Hepsini Kaldır' : 'Hepsini Seç';
+}
+function kpPerExLokCiz(){
+  const kutu = document.getElementById('kpPerExLok'), ilk = !kutu.children.length, once = new Set(kpPerExSecili());
+  kutu.innerHTML = kpLokasyonlar().map(l => `<label><input type="checkbox" class="kpPerEx" value="${ykEsc(l)}"${(ilk ? ykAnahtar(l) === 'OSMANİYE' : once.has(l)) ? ' checked' : ''}> ${ykEsc(l)}</label>`).join('');
+  kutu.querySelectorAll('.kpPerEx').forEach(x => x.addEventListener('change', kpPerExTumYazi));
+  kpPerExTumYazi();
+}
+// Lokasyon seçim sırasıyla, içinde ada göre. Adlardaki boşluk, bakanlık raporundaki gibi bölünmez boşluktur (U+00A0):
+// bu liste, rapordan gelen adlarla DÜŞEYARA yapılan dosyaya yapıştırılıyor; normal boşlukla adlar eşleşmez.
+function kpPerExSatirlar(personel, lokasyonlar){
+  const sira = new Map(lokasyonlar.map((l, i) => [ykAnahtar(l), i]));
+  return personel.filter(p => sira.has(ykAnahtar(p.lokasyon)))
+    .map(p => ({ sicil: /^\d+$/.test(p.sicil) ? Number(p.sicil) : p.sicil, ad: ykAnahtar(p.ad), lok: ykAnahtar(p.lokasyon) }))
+    .sort((a, b) => sira.get(a.lok) - sira.get(b.lok) || a.ad.localeCompare(b.ad, 'tr'))
+    .map(p => [p.sicil === '' ? null : p.sicil, p.ad.replace(/ /g, '\u00A0'), p.lok]);
+}
+async function kpPerExcelUret(satirlar, baslik){
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Zafer Çolak'; wb.lastModifiedBy = 'Zafer Çolak'; wb.created = new Date(); wb.modified = new Date();
+  const ince = { style:'thin', color:{ argb:'FF000000' } }, kenar = { top:ince, left:ince, bottom:ince, right:ince };
+  const ws = wb.addWorksheet('PERSONEL LİSTESİ', { views: [{ state:'frozen', xSplit:1, ySplit:2, showGridLines:false }] });
+  ws.getCell(1, 1).value = baslik;
+  ws.mergeCells(1, 1, 1, 3);
+  ws.getCell(1, 1).font = { name:'Calibri', size:12, bold:true };
+  ws.getCell(1, 1).alignment = { horizontal:'center', vertical:'middle', wrapText:true };
+  [['SİCİL', 'PERSONEL', 'LOKASYON']].concat(satirlar).forEach((r, i) => r.forEach((v, j) => {
+    const c = ws.getCell(i + 2, j + 1);
+    c.value = v; c.border = kenar; c.font = { name:'Calibri', size:11, bold: i === 0 };
+    c.alignment = { horizontal: i === 0 || j !== 1 ? 'center' : 'left', vertical:'middle' };
+  }));
+  [[0, 12], [1, 20], [2, 14]].forEach(([j, enAz]) => { ws.getColumn(j + 1).width = Math.max(enAz, ...satirlar.map(r => String(r[j] == null ? '' : r[j]).length + 4)); });
+  ws.getRow(1).height = baslik.length > 45 ? 34 : 20;
+  return await wb.xlsx.writeBuffer();
+}
+document.getElementById('kpPerExTum').addEventListener('click', () => {
+  const k = [...document.querySelectorAll('.kpPerEx')], hepsi = k.every(x => x.checked);
+  k.forEach(x => { x.checked = !hepsi; });
+  kpPerExTumYazi();
+});
+document.getElementById('kpPerExcelBtn').addEventListener('click', async () => {
+  const lok = kpPerExSecili();
+  if (!lok.length){ ykDurum('kpPerExDurum', 'En az bir lokasyon seç.', 'err'); return; }
+  const btn = document.getElementById('kpPerExcelBtn'); btn.disabled = true;
+  try {
+    ykDurum('kpPerExDurum', 'Excel hazırlanıyor…');
+    const satirlar = kpPerExSatirlar((await kpTabloOku()).personel, lok);
+    if (!satirlar.length) throw new Error('Seçilen lokasyonda personel yok.');
+    const buf = await kpPerExcelUret(satirlar, `${lok.map(ykAnahtar).join(' - ')} PERSONEL LİSTESİ`);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `Köpük Personel Listesi - ${lok.join(', ')}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    ykDurum('kpPerExDurum', `✓ ${satirlar.length} kişi.${kpPerDegisti() ? ' Kaydedilmemiş değişikliklerin Excel\'de yok.' : ''}`, 'ok');
+  } catch(err){ ykDurum('kpPerExDurum', '✗ Excel oluşturulamadı: ' + err.message, 'err'); }
+  finally { btn.disabled = false; }
+});
 // Kaydetmeyi engelleyen sorunlar: boş ad/lokasyon, aynı sicil iki satırda, aynı ad iki farklı lokasyonla.
 function kpPerSorunlar(){
   const sorun = new Map();   // satır nesnesi → mesaj
